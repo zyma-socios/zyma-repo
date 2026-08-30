@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SignatureCredentialSchema } from "@repo/contracts";
 import { SignatureDocumentRejectedError } from "@repo/core";
 import type { SignaturePort } from "@repo/core";
-import { assinarPdf } from "@/lib/signature";
+import { assinarComRetomada } from "@/lib/signature-attempt";
 
 /**
  * SABOTAGEM da assinatura ICP (gate `testar-sistema:falhas`, sprint 1 da
@@ -63,6 +63,94 @@ const credencial = {
   cpf: null,
 };
 
+/**
+ * O repositório de tentativas EM MEMÓRIA, com a MESMA chave que o banco impõe.
+ *
+ * ⚠️ Ele existe aqui porque o que este arquivo pergunta é sobre a ORQUESTRAÇÃO,
+ * e ela precisa ser exercitável sem Postgres. O unique e a policy têm trava
+ * própria contra o banco em `packages/db/test/signature-attempt.rls.test.ts` —
+ * dublê de policy é a minha crença sobre ela escrita duas vezes.
+ */
+function repositorioEmMemoria() {
+  const linhas = new Map<string, Record<string, unknown>>();
+  let seq = 0;
+  const achar = (id: string) => {
+    for (const l of linhas.values()) if (l.id === id) return l;
+    throw new Error(`linha ${id} sumiu`);
+  };
+  return {
+    async abrir({ alvo, sourceSha256 }: { alvo: { kind: string; id: string }; sourceSha256: string }) {
+      const chave = `${alvo.kind}|${alvo.id}|${sourceSha256}`;
+      const existente = linhas.get(chave);
+      if (existente) return { ...existente } as never;
+      const nova = {
+        id: `att_${++seq}`,
+        documentHash: null,
+        transactionId: null,
+        status: "INICIADA",
+        signingStartedAt: null,
+        updatedAt: new Date("2026-08-29T10:00:00.000Z"),
+      };
+      linhas.set(chave, nova);
+      return { ...nova } as never;
+    },
+    /*
+     * 🔴 A trava do ato cobrado, com o MESMO predicado do banco. Um dublê que
+     * tomasse sempre faria "a segunda execução é recusada" passar por
+     * construção; um que nunca tomasse prenderia todo caso feliz deste arquivo.
+     */
+    async tomarTravaDaCobranca(
+      id: string,
+      { agora, limite }: { agora: Date; limite: Date },
+    ) {
+      const l = achar(id);
+      const atual = (l.signingStartedAt as Date | null | undefined) ?? null;
+      if (atual !== null && atual.getTime() > limite.getTime()) return null;
+      l.signingStartedAt = agora;
+      return agora;
+    },
+    async liberarTravaDaCobranca(id: string, { carimbo }: { carimbo: Date }) {
+      const l = achar(id);
+      const atual = (l.signingStartedAt as Date | null | undefined) ?? null;
+      /* CONDICIONAL AO DONO: carimbo alheio não é tocado. */
+      if (atual !== null && atual.getTime() === carimbo.getTime()) l.signingStartedAt = null;
+    },
+    async registrarUpload(id: string, d: { documentHash: string }) {
+      achar(id).documentHash = d.documentHash;
+    },
+    async registrarAssinatura(id: string, d: { transactionId: string }) {
+      const l = achar(id);
+      l.transactionId = d.transactionId;
+      l.status = "ASSINADA";
+    },
+    async registrarDownload(id: string) {
+      achar(id).status = "BAIXADA";
+    },
+    async registrarErro() {},
+    async esquecerUpload(id: string) {
+      achar(id).documentHash = null;
+    },
+  } as unknown as Parameters<typeof assinarComRetomada>[0]["repositorio"];
+}
+
+const ALVO = { kind: "DOCUMENT", id: "doc_1" } as const;
+
+function assinar(
+  port: SignaturePort,
+  repositorio: Parameters<typeof assinarComRetomada>[0]["repositorio"],
+) {
+  return assinarComRetomada({
+    port,
+    repositorio,
+    alvo: ALVO,
+    userId: "medico_1",
+    pdf: new Uint8Array([1]),
+    credential: credencial,
+    profile: "AD_RB",
+    adapter: "mock",
+  });
+}
+
 describe("F1 — o caminho feliz chama cada passo UMA vez", () => {
   it("upload, assinatura e download: 1 cada, nunca 2", async () => {
     /*
@@ -70,12 +158,7 @@ describe("F1 — o caminho feliz chama cada passo UMA vez", () => {
      * não significaria nada — poderia ser que nunca chamasse.
      */
     const { port, chamadas } = portEspiao();
-    const r = await assinarPdf({
-      port,
-      pdf: new Uint8Array([1]),
-      credential: credencial,
-      profile: "AD_RB",
-    });
+    const r = await assinar(port, repositorioEmMemoria());
     expect(chamadas).toEqual({ upload: 1, assinatura: 1, download: 1 });
     expect(r.signatureId).toBe("tx-1");
   });
@@ -84,14 +167,9 @@ describe("F1 — o caminho feliz chama cada passo UMA vez", () => {
 describe("F2 — 🔴 o download falha DEPOIS de a assinatura ter sido cobrada", () => {
   it("a falha do passo 3 NÃO dispara um 4º passo escondido", async () => {
     const { port, chamadas } = portEspiao({ falharNoDownload: true });
-    await expect(
-      assinarPdf({
-        port,
-        pdf: new Uint8Array([1]),
-        credential: credencial,
-        profile: "AD_RB",
-      }),
-    ).rejects.toBeInstanceOf(SignatureDocumentRejectedError);
+    await expect(assinar(port, repositorioEmMemoria())).rejects.toBeInstanceOf(
+      SignatureDocumentRejectedError,
+    );
 
     // O erro sobe. O que NÃO pode acontecer é o adapter tentar consertar
     // sozinho re-assinando: seria a cobrança dobrada, invisível.
@@ -99,59 +177,54 @@ describe("F2 — 🔴 o download falha DEPOIS de a assinatura ter sido cobrada",
     expect(chamadas.upload).toBe(1);
   });
 
-  it("☠️ mas RETENTAR do começo COBRA DE NOVO — a dívida da 4.1, provada", async () => {
+  it("☠️ retentar do começo NÃO cobra de novo — a dívida da 4.1 MORREU", async () => {
     /*
-     * ⚠️ ESTE CASO NÃO GUARDA UM ACERTO. Ele DOCUMENTA um defeito conhecido,
-     * por execução, para que ninguém o descubra na fatura.
+     * ═══════════════════════════════════════════════════════════════════════
+     * 🔴 ESTE CASO ESTAVA INVERTIDO, POR ESCRITO, ATÉ O SPRINT 4.
      *
-     * `assinarPdf` é provisório: a orquestração com idempotência ancorada no
-     * SHA-256 (D52) é a feature 4.2, apoiada na tabela `SignatureAttempt` da
-     * 4.1 — que não existe. Sem ela, nada persiste o `transactionId` entre
-     * tentativas, e quem retentar o fluxo inteiro paga a segunda assinatura.
+     * A versão anterior media o DEFEITO — `expect(chamadas.assinatura).toBe(2)`
+     * — e trazia a instrução no corpo: *"quando a 4.1 entrar, ESTE CASO TEM DE
+     * FICAR VERMELHO. É o sinal de que a dívida morreu; inverta a asserção
+     * então, não antes."* A 4.1 entrou (`SignatureAttempt`, D52) e a 4.2 passou
+     * a orquestrar por `assinarComRetomada`. A asserção foi invertida aqui, e o
+     * `assinarPdf` que a produzia foi REMOVIDO.
      *
-     * ⛔ Quando a 4.1 entrar, ESTE CASO TEM DE FICAR VERMELHO. É o sinal de
-     * que a dívida morreu; inverta a asserção então, não antes.
-     *
-     * ⚠️ NÃO é regressão deste sprint: o `signPdf` removido tinha exatamente
-     * o mesmo comportamento numa chamada só.
+     * ⚠️ O que mudou não é o cuidado de quem chama: é que o `transactionId`
+     * agora é persistido ANTES do download. A segunda tentativa lê a linha,
+     * enxerga a assinatura paga e **só baixa**.
+     * ═══════════════════════════════════════════════════════════════════════
      */
+    const repositorio = repositorioEmMemoria();
     const { port, chamadas } = portEspiao({ falharNoDownload: true });
-    const tentar = () =>
-      assinarPdf({
-        port,
-        pdf: new Uint8Array([1]),
-        credential: credencial,
-        profile: "AD_RB",
-      }).catch(() => undefined);
+    const tentar = () => assinar(port, repositorio).catch(() => undefined);
 
     await tentar();
     await tentar();
 
-    // Duas tentativas → DUAS assinaturas cobradas. É o defeito, medido.
-    expect(chamadas.assinatura).toBe(2);
+    /* Duas tentativas → UMA assinatura cobrada. Dois downloads tentados. */
+    expect(chamadas.assinatura).toBe(1);
+    expect(chamadas.download).toBe(2);
+    /* E nem o upload se repete: o documento já está no servidor deles. */
+    expect(chamadas.upload).toBe(1);
   });
 
-  it("o transactionId vai ao log ANTES do download — a falha é recuperável à mão", async () => {
+  it("o `transactionId` fica na LINHA antes do download — a falha é recuperável sem re-assinar", async () => {
     /*
-     * É a única mitigação que existe hoje: com o id no log, um humano baixa
-     * o PDF sem re-assinar. Sem ele, o dinheiro gasto some sem rastro.
+     * ⚠️ A mitigação mudou de lugar e de natureza. Antes era um `console.info`
+     * — um humano lendo log. Agora é uma linha em `SignatureAttempt`, que a
+     * própria retentativa consulta. O caso guarda a PROPRIEDADE (o id
+     * sobrevive à falha do download), não o canal.
      */
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    try {
-      const { port } = portEspiao({ falharNoDownload: true });
-      await assinarPdf({
-        port,
-        pdf: new Uint8Array([1]),
-        credential: credencial,
-        profile: "AD_RB",
-      }).catch(() => undefined);
+    const repositorio = repositorioEmMemoria();
+    const { port } = portEspiao({ falharNoDownload: true });
+    await assinar(port, repositorio).catch(() => undefined);
 
-      expect(info).toHaveBeenCalledWith("[signature] assinatura cobrada", {
-        transactionId: "tx-1",
-      });
-    } finally {
-      info.mockRestore();
-    }
+    /* Uma segunda passada não cobra: é a prova de que o id ficou guardado, e
+       ela não depende de eu saber ler a estrutura interna do repositório. */
+    const segundo = portEspiao();
+    await assinar(segundo.port, repositorio);
+    expect(segundo.chamadas.assinatura).toBe(0);
+    expect(segundo.chamadas.download).toBe(1);
   });
 });
 

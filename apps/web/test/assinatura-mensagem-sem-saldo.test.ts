@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dublarRetomada } from "./helpers/dublar-retomada";
 
 /**
  * A MENSAGEM DE SEM-SALDO, PELO CAMINHO DA ACTION — sprint 2.
@@ -87,9 +88,6 @@ describe("a mensagem de sem-saldo chega pela action, não só pelo formatador", 
       listarPscsDisponiveis: async () => ({ providers: ["BIRDID"], aoVivo: false }),
       lerCredencialDaSessao: () => sessao.credential,
       /* O passo que estoura: a conta do médico no PSC ficou sem saldo. */
-      assinarPdf: async () => {
-        throw new SignatureNoCreditsError();
-      },
     }));
     /* A action BAIXA os bytes do PDF pela URL presigned antes de assinar —
        sem este dublê o caso morre em `getaddrinfo ENOTFOUND x`, que é erro da
@@ -98,6 +96,13 @@ describe("a mensagem de sem-saldo chega pela action, não só pelo formatador", 
       ok: true,
       arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer,
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => {
+        throw new SignatureNoCreditsError();
+      }));
     vi.doMock("@/lib/scribe-services", () => ({
       buildStorage: () => ({
         getDownloadUrl: async () => ({ url: "https://x/y.pdf" }),
@@ -181,9 +186,6 @@ describe("erro DESCONHECIDO não vaza detalhe de infraestrutura", () => {
       buildSignature: () => ({}),
       listarPscsDisponiveis: async () => ({ providers: ["BIRDID"], aoVivo: false }),
       lerCredencialDaSessao: () => ({ accessToken: "t", expiresAt: new Date() }),
-      assinarPdf: async () => {
-        throw new Error(segredo);
-      },
     }));
     vi.doMock("@/lib/scribe-services", () => ({
       buildStorage: () => ({
@@ -191,6 +193,13 @@ describe("erro DESCONHECIDO não vaza detalhe de infraestrutura", () => {
         putObject: async () => {},
       }),
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => {
+        throw new Error(segredo);
+      }));
 
     const { signDocument } = await import("@/lib/actions/signature");
     const res = await signDocument({ documentId: "doc_1" });

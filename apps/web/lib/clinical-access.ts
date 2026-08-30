@@ -1,5 +1,9 @@
 import "server-only";
-import { safeDraftFailureMessage, safeImportExtractionError } from "@repo/contracts";
+import {
+  safeDraftFailureMessage,
+  safeImportExtractionError,
+  type StructuredProntuario,
+} from "@repo/contracts";
 import { clinicalAccessFromRole, splitClinical, type ClinicalAccess } from "@repo/core";
 import type { Prisma, TenantPrismaClient } from "@repo/db";
 import type { AppContext } from "./app-context";
@@ -119,6 +123,27 @@ const ENTRY_METADATA = {
   signedPdfKey: true,
   signatureId: true,
   icpSignedAt: true,
+  /*
+   * 🔴 A TRAVA DA CORRIDA (lacuna L1, feature 4.2) — e ela SÓ FUNCIONA se o
+   * campo estiver AQUI.
+   *
+   * `editEntryWithinWindow` lê a entry por esta projeção, e por nenhuma outra.
+   * Sem `signingStartedAt` no `select`, a trava não recebe o campo, o
+   * `travaDaAssinatura` vê `undefined` e responde "não travada" — a edição
+   * passa **no meio da assinatura**, e o PDF em voo passa a atestar um texto
+   * que não é mais o registro. O defeito não daria erro nenhum: daria uma
+   * assinatura válida sobre a versão errada, que é irreversível (invariantes 4
+   * e 6, D56).
+   *
+   * ⚠️ É METADADO, não conteúdo clínico: um carimbo de tempo de PROCESSO, que
+   * não revela nada sobre a saúde do paciente. Por isso pode viver na projeção
+   * que é servida justamente a quem NÃO pode ler conteúdo — a mesma régua que
+   * já vale para `signedAt`, `icpSignedAt` e `contentHash`.
+   *
+   * ⛔ Arquivo fiscalizado pelo build (invariante 3): `pnpm --filter web lint`
+   * roda `check-clinical-access.mjs` antes do ESLint.
+   */
+  signingStartedAt: true,
 } satisfies Prisma.ProntuarioEntrySelect;
 
 const ENTRY_CONTENT = { content: true } satisfies Prisma.ProntuarioEntrySelect;
@@ -137,7 +162,35 @@ type EntryContent = Prisma.ProntuarioEntryGetPayload<{ select: typeof ENTRY_CONT
  * isso, quem quiser `structured` tem que tratar o null — não dá para esquecer.
  */
 export type ClinicalDraft = DraftMetadata & { content: DraftContent | null };
-export type ClinicalEntry = EntryMetadata & { content: EntryContent | null };
+
+/**
+ * 🔴 `entry.content` É O PRONTUÁRIO — nunca um saco com o prontuário dentro.
+ *
+ * ☠️ Ele já foi `{ content: { content: <o prontuário> } }`, e essa foi a forma
+ * mais cara desta casa (achado N5, 4ª rodada do gate do sprint 4 da
+ * `SPEC-ICP-CERTILLION`): `renderProntuarioPdf` lê `input.content[campo]`, achava
+ * `undefined` em TODA seção, e o PDF que ia à assinatura ICP-Brasil real, paga e
+ * irreversível era **byte a byte o prontuário vazio**. Um consumidor
+ * (`revisao/page.tsx`) compensava lendo `.content.content`; o outro
+ * (`signature.ts`) acreditou no nome e foi calado por um `as`.
+ *
+ * O saco existe para os modelos cujo conteúdo são VÁRIAS colunas — no rascunho
+ * são `transcript`/`structured`/`editedFields`, e lá `draft.content.structured`
+ * é o nome de uma coluna, não um embrulho. Na entry a coluna clínica é UMA e se
+ * chama `content`: o saco e o campo colidiam, e a colisão não tinha como ser
+ * vista por quem lia `entry.content` esperando o óbvio. Aqui o óbvio passa a ser
+ * verdade, e é o TIPO que o garante nos dois sentidos — quem escrever
+ * `entry.content.content` deixa de compilar, e quem passar `entry.content` a um
+ * renderizador não precisa mais de `as` para o `tsc` aceitar.
+ *
+ * ⚠️ Por isso a assimetria com `splitDraft`/`splitImported` é DELIBERADA: eles
+ * nomeiam colunas, este entrega o conteúdo. Não uniformize.
+ *
+ * ⚠️ `null` significa UMA coisa só: este papel não pode ler. Conteúdo ausente ou
+ * vazio vira `{}`, nunca `null` — senão "não pode ler" e "não tem texto" ficam
+ * indistinguíveis no mesmo valor, que é como um PDF vazio vira assinatura.
+ */
+export type ClinicalEntry = EntryMetadata & { content: StructuredProntuario | null };
 
 /*
  * A separação em si é `splitClinical`, do core — a mesma função que os testes
@@ -168,7 +221,28 @@ const splitEntry = (
   access: ClinicalAccess,
 ): ClinicalEntry => {
   const { content, ...meta } = row;
-  return splitClinical(meta, { content: content ?? null }, access);
+  /*
+   * ☠️ O ÚNICO `as` do conteúdo da entry no repositório inteiro, e ele fica AQUI
+   * de propósito.
+   *
+   * A coluna é `Json` e o Prisma a tipa como `JsonValue` — a afirmação "isto é um
+   * `StructuredProntuario`" tem de acontecer em algum lugar. Ela acontecia em
+   * TODO call-site (`signature.ts`, `revisao/page.tsx`, `share.ts`), e um `as`
+   * por consumidor é um `tsc` desligado por consumidor: foi assim que o N5
+   * atravessou `check-types` com exit 0. Concentrado num ponto, o resto do
+   * código volta a ser conferido.
+   *
+   * ⚠️ NÃO é `parse` do Zod de propósito: `StructuredProntuarioSchema` descarta
+   * chave desconhecida, e descartar em silêncio um campo de prontuário na
+   * LEITURA seria a mesma doença por outro caminho — o registro assinado sairia
+   * menor que o registro gravado. Quem valida forma é a ESCRITA (`approveDraft`
+   * e `editEntryWithinWindow`, os dois com `ApproveDraftSchema`/
+   * `StructuredProntuarioSchema`).
+   *
+   * `?? {}` e nunca `?? null`: ver a nota do tipo — `null` é reservado para
+   * "não pode ler".
+   */
+  return splitClinical(meta, (content ?? {}) as StructuredProntuario, access);
 };
 
 /** O select montado conforme a autorização. Sem permissão, o campo nem é lido. */

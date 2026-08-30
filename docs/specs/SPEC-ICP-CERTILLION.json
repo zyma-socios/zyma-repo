@@ -2,7 +2,7 @@
   "spec_id": "SPEC-ICP-CERTILLION",
   "nome": "Assinatura ICP-Brasil de verdade, via Certillion",
   "criada_em": "2026-08-20",
-  "revisada_em": "2026-08-20 — revisão cruzada contra o código real; 14 correções de fiação aplicadas, ver `correcoes_da_revisao`",
+  "revisada_em": "2026-08-28 — modo Revisar sobre o SPRINT 4: os 24 acceptance criteria em prosa viraram 28 numerados e taggeados `@spec:AC-4.x.y`, com superfície de teste nomeada por feature, `page_structure` na 4.3 e as Q4/Q5 respondidas. Era a pré-condição do prompt de execução. | 2026-08-20 — revisão cruzada contra o código real; 14 correções de fiação aplicadas, ver `correcoes_da_revisao`",
   "objetivo": "Tirar a assinatura digital do mock e colocar assinatura ICP-Brasil com validade jurídica em produção, usando a API Certillion (e-Sec). Fecha o bloqueio de go-live registrado no AGENTS.md e no CHECKLIST-LANCAMENTO.",
   "substitui": "O antigo sprint 7 da SPEC-WEB-SITE, escrito sobre a BRy. Aquele sprint JÁ FOI REMOVIDO de lá em 20/08/2026 por outra sessão, e o levantamento foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md (marcado como CONSUMIDO). L1, L2, L3, L6 e L7 estão mapeadas para sprints daqui. L4 virou a lista dinâmica de PSCs (1.3). L5 caducou: era um produto específico da BRy; o equivalente virou a pergunta de metadados CFM/CFF, ainda aberta com o fornecedor (gap G2). L8 caducou junto com o adapter; o equivalente está nos acceptance criteria da 1.2.",
   "meta": {
@@ -327,6 +327,92 @@
       "o_que_NAO_muda": "A **D60 continua inteira**: certificado identifica a PESSOA que assina, e-CNPJ não vale para receita médica, e a Zyma não tem nem vai ter certificado próprio. O que mudou é **de quem se pede primeiro**, não a natureza do artefato.",
       "por_que_registrar_um_pedido_em_voo": "Sem isto, a próxima sessão lê a D60 e a seção A6 do `CHECKLIST` — que dizem *'o candidato natural é um médico do beta'* — e reabre a busca por médico sem saber que há um pedido pendente com o fornecedor. Pedido em voo que ninguém registra vira trabalho duplicado.",
       "relacionadas": "D57, D58, D60 (o certificado é do médico), D77 (as duas respostas de reunião)"
+    },
+    {
+      "id": "D79",
+      "titulo": "A prova de gate vale do sprint 4 em diante — o histórico fica como dívida declarada",
+      "quando": "2026-08-29",
+      "decisor": "dono",
+      "decisao": "O campo `gates_executados` (com `contra`, o commit medido) e o `evaluator_relatorio` passam a ser obrigatórios a partir do sprint 4 desta SPEC. Os 109 sprints `done` sem essa prova, espalhados por SEIS SPECs (SPEC-ADMIN-OPERACAO, SPEC-ASSISTENTE-IA, SPEC-admin, SPEC-CORRECOES-BETA, SPEC-WEB-SITE, SPEC-PRE-PENTEST), ficam como dívida registrada e NÃO serão preenchidos retroativamente.",
+      "razao_do_dono": "Dono ciente: era uma época em que essa validação não existia.",
+      "por_que_nao_preencher": "☠️ Escrever registro de gate para sprint fechado semanas atrás seria inventar evidência de execução a partir de suposição — a classe exata que fez seis gates aprovarem um PDF que afirmava estar assinado antes de existir assinatura (B432/D68). Parte sairia dos relatórios em `docs/gates/`, mas a maioria não tem relatório, e NENHUM registra o commit medido, que é o campo que mais importa.",
+      "precedente_no_projeto": "É a mesma solução que o bloco `Composição` do `AGENTS.md` já escreve para as normas: *\"a norma aplica ao trabalho novo, imediatamente; ao que já existe, por vigência\"*. `estado=existente-com-doc` é o que impede a adoção de virar mutirão.",
+      "consequencia_aceita": "⚠️ O `verificar_projeto.py --pacote --head` continua REPROVANDO com 13 erros enquanto o histórico não for reconciliado. Quem rodar o verificador vai ver vermelho, e o vermelho NÃO fala sobre o sprint 4 — fala sobre 2026-07 e 2026-08. Reconciliar (ou decidir não reconciliar de vez) é trabalho de sprint próprio.",
+      "afeta": [
+        "fechamento de todo sprint daqui em diante"
+      ]
+    },
+    {
+      "id": "D80",
+      "titulo": "O destrave da trava decide pelo FATO (o passo cobrado voltou?), nunca pela classe do erro",
+      "quando": "2026-08-29",
+      "decisor": "coder, no conserto do achado N4 do gate `testar-sistema:falhas` — registrado aqui porque o dono precisa saber que o default mudou",
+      "decisao": "Ao terminar uma tentativa de assinatura, o destrave de `SignatureAttempt.signingStartedAt` e de `ProntuarioEntry.signingStartedAt` é decidido por **um fato que sobe do passo cobrado** (`aoCobrar` — 'a chamada que gasta crédito já voltou?'), e não por inspeção da classe/código do erro que chegou. Se o passo cobrado voltou, a trava NÃO é solta; se comprovadamente não houve cobrança, ela é solta.",
+      "a_alternativa_recusada": "Inverter o default do `catch` — soltar por padrão e listar as exceções em que não se solta — ou o contrário, listar os códigos de erro em que se solta. As duas são a MESMA forma: uma lista de códigos decidindo o caminho seguro. ⛔ **Lista de código de erro é partição de um conjunto ABERTO**: qualquer erro novo (do fornecedor, da rede, do runtime) cai no `else`, e o `else` de uma trava de artefato é justamente onde não se pode errar.",
+      "razao": "☠️ **Terceira volta na MESMA invariante dentro de um único sprint**: (1) o destrave era incondicional e apagava o carimbo de outro processo (achado F3); (2) passou a ser condicional ao dono, mas ainda decidia pela CLASSE do erro (achado N4); (3) agora decide pelo fato. A propriedade que a SPEC cobra nunca foi 'que erro chegou' — é *'ainda existe assinatura paga que pode pousar sobre este artefato?'*. Enquanto puder pousar, o texto não se edita e a segunda cobrança não é autorizada: assinatura paga atestando texto corrigido depois é irreversível (invariantes 4 e 6, sem backfill pela D56).",
+      "consequencia_aceita": "⚠️ Um processo que morra depois de cobrar deixa o artefato travado até o teto de `TRAVA_DO_ATO_COBRADO_MS` expirar (ver D81). É paciência trocada por assinatura ICP-Brasil real e irreversível — a mesma troca já aceita na D76.",
+      "o_que_muda_se_o_palpite_estiver_errado": "Se o `aoCobrar` deixar de ser chamado exatamente quando o passo cobrado volta, a trava vira decorativa e a dupla cobrança volta pela porta que o F2 abriu. Por isso o fato sobe do próprio orquestrador dos 3 passos, e não de quem observa o erro.",
+      "afeta": [
+        "4.2",
+        "4.3"
+      ]
+    },
+    {
+      "id": "D81",
+      "titulo": "`TRAVA_DO_ATO_COBRADO_MS = 10 min` é PALPITE DECLARADO — e agora é também o teto da edição do prontuário",
+      "quando": "2026-08-29",
+      "decisor": "coder propôs o número; o dono decidiu a UNIFICAÇÃO (achado N2)",
+      "decisao": "Um número só governa as duas perguntas que são a mesma: `TRAVA_DA_EDICAO_MS = TRAVA_DO_ATO_COBRADO_MS` (600 s), por **alias e não por cópia** (`apps/web/lib/trava-da-assinatura.ts:91`). Enquanto uma assinatura puder pousar sobre o artefato, o texto dele não se edita e uma segunda cobrança não é autorizada.",
+      "o_defeito_que_isso_fechou": "As duas travas discordavam por **8 minutos**: `SignatureAttempt.signingStartedAt` com teto de 600 s dizia 'há assinatura em voo, recuso a segunda cobrança', e `ProntuarioEntry.signingStartedAt` com `SIGNATURE_TIMEOUT_MS` (120 s) dizia 'não há, aceito a edição'. Nessa janela o médico corrige a nota e a assinatura pousa depois, atestando texto que não existe mais.",
+      "☠️_o_palpite_que_ninguem_mediu": "⚠️ **Os 10 minutos NÃO são medição — são teto de segurança escolhido, e agora governam mais coisa do que quando foram escolhidos.** Ninguém mediu quanto uma assinatura Certillion real demora: o `SIGNATURE_TIMEOUT_MS` de 120 s também é chute, e está no bloqueio A6 do `docs/CHECKLIST-LANCAMENTO.md` esperando o certificado de teste (D78) para virar número medido. ⛔ **Quando a medição chegar, este número tem de ser revisitado junto** — hoje ele decide por quanto tempo um prontuário fica inassinável E inalterável depois de um processo morrer no meio.",
+      "o_que_muda_se_o_palpite_estiver_errado": "**Curto demais**: a trava expira com a assinatura ainda viva, e volta exatamente o defeito N2 — segunda cobrança autorizada, ou edição durante o voo. **Longo demais**: um processo morto trava o artefato por até 10 minutos, e o médico não consegue nem assinar nem editar, sem nada visível explicando. O erro caro é o primeiro; por isso, na dúvida, o número cresce em vez de encolher.",
+      "trava": "`apps/web/test/assinatura-tetos-das-travas.test.ts` afere a identidade dos dois tetos — a janela nasceu de dois números editados em lugares diferentes, e a trava existe para que a próxima edição de um lado não a reabra.",
+      "afeta": [
+        "4.1",
+        "4.2"
+      ]
+    },
+    {
+      "id": "D82",
+      "titulo": "`RUN_DB_TESTS=1` sem `DATABASE_URL` FALHA ALTO — o silêncio da suíte era o defeito",
+      "quando": "2026-08-29",
+      "decisor": "coder, no conserto medido pelo gate `testar-sistema:discriminacao`",
+      "decisao": "`apps/web/test/setup.ts` passa a lançar quando `RUN_DB_TESTS` está ligado e `DATABASE_URL` não está definida. Ligar a flag é declarar 'quero medir contra o banco'; se não dá para medir, a rodada PARA em vez de parecer verde.",
+      "o_defeito": "☠️ O setup não carrega dotenv e nada nele carregava. Quem ligava a flag sem exportar a variável recebia os arquivos `*.db.test.ts` inteiros **`skipped`** — a rodada não ficava vermelha, ficava MUDA. O gate mediu a linha de base exata: `total=39 passed=0 failed=0`. Quem medisse ali veria **toda mutação guardada por banco como sobrevivente**.",
+      "a_alternativa_recusada": "Um `loadEnvFile()` no setup. ⛔ Recusada: adivinhar o `.env` faz a rodada seguir contra um banco que ninguém escolheu, e a consequência de errar esse palpite é o banco de dev apagado em 06/08/2026. Pedir a variável explicitamente mantém quem roda no comando do papel `zyma_app` (B425 · B443).",
+      "🙋_o_silencio_irmao_que_CONTINUA_aberto": "⚠️ **Este conserto cobre o `apps/web` e SÓ ele.** Rodar `pnpm test` sem a flag continua devolvendo os casos de banco de `@repo/db` como `skipped` — verde, silencioso, e sem nada avisando. É o mesmo mecanismo, no pacote vizinho. Fechar ali exige decidir o que fazer com um pacote cuja suíte é majoritariamente de banco: falhar alto tornaria `pnpm test` inutilizável sem Postgres local. **Sem decisão do dono, fica declarado em vez de suposto** — e o CI, que roda com a flag, é hoje a única leitura confiável desses casos.",
+      "afeta": [
+        "todo sprint que medir cobertura ou mutação contra a suíte"
+      ]
+    },
+    {
+      "id": "D83",
+      "titulo": "A B425 fecha PELA METADE: os testes de `@repo/db` entraram no CI, o `lint` dele não",
+      "quando": "2026-08-29",
+      "decisor": "dono autorizou o Postgres de CI; a metade restante segue SEM decisão",
+      "decisao": "O job `testes` do `.github/workflows/ci.yml` ganhou um serviço Postgres 17, `RUN_DB_TESTS=1` e o papel `zyma_app`, e passou a rodar `@repo/db test` — a saída (a) das três que a B425 registrava. ✅ Isso fecha a metade dos TESTES. ⛔ **O `lint` de `packages/db` continua fora do CI** e não tem decisão: ele roda `check-app-write-grants.mts` contra um banco REAL, o que é outro problema (precisa de um banco com os grants de produção, não de um contêiner recém-migrado).",
+      "a_evidencia_que_moveu_o_dono": "O gate `testar-sistema:discriminacao` rodou a MESMA campanha de 51 mutações de dois jeitos: **51,0% mortas medindo como o CI rodava** contra **78,4% com a flag ligada**. Os **36 casos** da diferença (26 em `apps/web/**.db.test.ts` + 10 em `packages/db`) nunca rodavam em PR nenhum — e entre eles estão os que separam UMA assinatura ICP-Brasil cobrada de DUAS. Depois dos consertos deste sprint, a mortalidade medida é **95,5%**.",
+      "por_que_registrar_a_metade_que_NAO_fechou": "⚠️ Fechar a B425 inteira por causa da metade resolvida apagaria o buraco junto com a sessão — foi exatamente o argumento que abriu o ID em 25/08. As duas metades ficam separadas no `docs/BUGS.md`, e a que sobra espera decisão do dono.",
+      "afeta": [
+        "CI",
+        "toda medição de mutação daqui em diante"
+      ]
+    },
+    {
+      "id": "D84",
+      "titulo": "A chave do PDF assinado do prontuário passa a nomear a ASSINATURA, não só o texto",
+      "quando": "2026-08-30",
+      "decisor": "dono decidiu a DIREÇÃO (incluir o identificador da assinatura na chave); o coder executou",
+      "decisao": "A chave do artefato assinado do prontuário deixa de ser `signed/{tenant}/prontuario/{entryId}-{hashDoTexto}.pdf` e passa a ser `signed/{tenant}/prontuario/{entryId}-{hashDoTexto}-{encodeURIComponent(transactionId)}.pdf`. ⚠️ **Isto NÃO é escolha de implementação**: é o endereço de um artefato clínico com **20 anos de guarda**, e por isso mora numa `D*`. A propriedade que a chave passa a garantir é *duas assinaturas pagas distintas nunca escrevem na mesma chave* — o `transaction_id` é, pelo próprio OpenAPI da Certillion, o que identifica UMA assinatura (*\"cada documento assinado possui seu próprio transaction_id\"*). `encodeURIComponent` e não uma sanitização qualquer: o campo é `type: string` livre no contrato do fornecedor, e trocar caracteres por `_` é uma função NÃO injetiva — dois identificadores distintos voltariam a colidir, que é o defeito que a chave existe para fechar. Para a forma documentada (`\"147169519\"`) a codificação é a IDENTIDADE, e a chave continua legível.",
+      "o_que_continua_valendo_para_as_chaves_antigas": "⛔ **Nada é reescrito, movido ou apagado** — o formato novo vale para escrita NOVA. Todo `signedPdfKey` já gravado aponta para o formato antigo, continua válido e continua servível, e é assim que tem de ser (invariante 4: artefato clínico não se apaga). ✅ **Medido antes de decidir**: nenhum consumidor RECONSTRÓI a chave — todos leem a COLUNA (`signedPdfKey ?? pdfKey` em `share.ts:287`, `clinical-export.ts:252`, `documents.ts:577`; o manifesto de exportação é testado com a chave arbitrária `\"assinado.pdf\"`, que não casa formato nenhum). Se algum dia alguém derivar a chave em vez de lê-la, os artefatos antigos somem em silêncio — e é por isso que esta linha existe.",
+      "por_que_nao_pelo_putObject_condicional": "A outra saída era o storage RECUSAR sobrescrever chave existente. Medido antes de escolher: `packages/core/src/ports/storage.ts:16` é `putObject(request, body): Promise<void>` — **não tem escrita condicional**. Fazê-la existir mudaria a interface do port, o adapter S3 e TODOS os dublês do repositório, num sprint que já tem duas migrations fora de produção. Incluir o `transactionId` é local a `signature.ts` e o identificador **já está em mãos** naquele ponto (a assinatura acabou de voltar). ⚠️ A escrita condicional continua sendo a defesa mais forte — ela protegeria TODO artefato, não só este — e fica registrada como caminho para quando houver sprint de infraestrutura de storage.",
+      "o_que_isto_conserta_e_o_que_ja_estava_consertado": "☠️ **Defesa em profundidade, e a medição diz por quê.** O gerador desta colisão era o **N6/B473** (o render não determinístico), consertado horas antes: só com bytes diferentes para o MESMO texto é que uma segunda linha de tentativa nascia e uma SEGUNDA assinatura era cobrada — foi assim que o gate mediu `tx-1` → `tx-3` colidindo na chave endereçada pelo texto. Confirmado por medição, não por leitura: com o render determinístico, o caminho `T1 → T2 → T1` re-renderiza T1, cai no MESMO `sourceSha256`, reaproveita a linha paga e **RETOMA sem cobrar** (medido pela action: 2 cobranças e 2 linhas de tentativa, nunca 3). Varridos os outros caminhos, nenhum produz duas assinaturas pagas distintas do mesmo texto que ambas gravem artefato. ⚠️ Isso torna a colisão inalcançável **hoje**, não impossível — e o custo dela é uma assinatura ICP-Brasil real, paga e irreversível destruída pelo próprio produto, em silêncio, com a trilha do órfão seguindo a dizer 'recuperável' (a metade que a D75 existe para impedir). Para um artefato de 20 anos, a troca é barata.",
+      "afeta": [
+        "apps/web/lib/actions/signature.ts (`chaveDoProntuarioAssinado`)",
+        "o storage: chaves novas convivem com as antigas, sem migração",
+        "B475 (N8) · B473 (N6, o gerador) · invariantes 4 e 6 · D75"
+      ],
+      "fronteira_de_migracao": "⚠️ Medido pelo gate `testar-sistema:falhas` (r6): linha paga ANTERIOR ao render determinístico (B473) cuja `pdfKey` esteja deslocada recobraria o mesmo texto UMA vez — o SHA antigo não bate com o render novo. Com a `pdfKey` intacta, ZERO recobrança (retoma o transactionId antigo). População em produção: ZERO — o sprint nunca foi deployado (D60/A6), então a fronteira é teórica aqui e real apenas para quem instalar o código sobre dados pré-existentes de dev. Nada a consertar no código; fica declarado."
     }
   ],
   "stack": [
@@ -1879,20 +1965,33 @@
         "testar-sistema:falhas",
         "verificar-seguranca:full",
         "conserta-design-ruim",
-        "acessibilidade"
+        "acessibilidade",
+        "testar-sistema:discriminacao"
       ],
-      "gates_razao": "Toca prontuário, documento, upload e dinheiro — piso máximo. A feature 4.3 acrescenta frontend, o que injeta as duas gates de UI.",
+      "gates_razao": "Toca prontuário, documento, upload e dinheiro — piso máximo. A feature 4.3 acrescenta frontend, o que injeta as duas gates de UI. | ⚠️ `testar-sistema:discriminacao` ACRESCENTADO em 29/08/2026, no fechamento: o overlay de risco o exige e a lista original não o declarava. É a MESMA falta que o `evaluator` apontou nos sprints 2 e 3 — declarada aqui antes de rodar, não depois.",
       "evaluator": {
         "agente": "evaluator",
         "como": "Assinar documento e prontuário em homologação. Cobrar a evidência do validador externo (passo humano). Provar por teste com adapter lento que a edição é recusada durante a assinatura, e que retentativa não gera segunda cobrança. Para a 4.3: exercitar o lote com falha injetada no 2º item, nas duas naturezas (sessão × documento), e conferir que o abort e o segue-adiante acontecem como especificado. Checklist de criterios-ui.md no painel."
       },
-      "entregavel": "Um prontuário aprovado e uma receita emitida saem assinados com certificado real; o médico assina os quatro artefatos da consulta num clique; e nenhuma falha de rede cobra duas vezes.",
-      "progress": "pending",
+      "entregavel": "Um prontuário aprovado e uma receita emitida saem assinados com certificado real; o médico assina os quatro artefatos da consulta num clique; e nenhuma falha de rede cobra duas vezes. ⚠️ A PRIMEIRA cláusula (certificado real) NÃO está demonstrada — é o AC-4.2.1/D78/A6, e o `done` é delimitado exatamente nela.",
+      "progress": "done",
+      "evaluator_relatorio": {
+        "quando": "2026-08-30",
+        "rodada": "1ª",
+        "contra": "c495602 — HEAD da branch, produção IDÊNTICA a a4e8b1e/a9f0e17 (git diff sem test/docs = vazio, conferido)",
+        "veredito": "🟢 done DELIMITADO — 24 🟢 · 3 🟡 declarados (AC-4.1.1 rollback zero execuções · AC-4.2.9 janela nunca desliza · AC-4.3.5 zero eventos de teclado) · 2 ⏸️ (AC-4.2.1 travado pela D78 · AC-4.3.13 DISPENSADO pelo dono SEM execução — risco aceito, não teste que passou). Nenhum 🔴.",
+        "o_que_o_evaluator_rodou": "Suíte web inteira com banco sob zyma_app (RUN_DB_TESTS=1): 141/141 arquivos, 2185 passam, 1 skipped (o skipIf de desenho de outra SPEC), exit 0 — inclui a trava [S6] · pnpm lint 0 (7/7) · pnpm --filter web lint 0 (AC-4.2.5, sem cache) · check-types 0 · build 0 (web:build fresco) · spec_audit: 6 erros, TODOS dos sprints 1–3 (dívida D79, nenhum deste sprint) · cobertura de tag POR ARQUIVO (B424) · identidade git a4e8b1e..c495602. ⚠️ 1ª execução da suíte teve 3 arquivos (nenhum do sprint 4) caindo no beforeAll por fixture de banco, re-execução imediata 141/141 verde — registrado como evidência para a B407.",
+        "arbitragem_das_reescritas": "AC-4.2.3 e AC-4.2.4: LEGÍTIMAS. As redações antigas ENUNCIAVAM os defeitos N4 e N2 (intestáveis sem aprovar o bug); as novas são mais fortes em 2 posições de 23 e mais fracas em zero (provado por execução, features r3 §4); o código chegou primeiro ao comportamento certo (os testes do 4.2.4 consertado PRECEDEM a reescrita); documentação inline com data e texto antigo; lastro em D80/D81. Reescrita que enfraquece para acomodar código seria ilegítima — estas fortalecem.",
+        "gates": "6/6 com rodada final 🟢 contra a4e8b1e (produção = HEAD): features r3 · falhas r6 (5 reprovações antes, cada uma por achado novo) · verificar-seguranca:full r3 (zero 🔴) · conserta-design-ruim r4 e acessibilidade r4 (herança por identidade git 0-diff) · discriminacao r6 (92,3%, sobrevivente único ⚪; contra consolidado — ver o resumo do registro).",
+        "o_que_o_done_NAO_afirma": "1) que a assinatura ICP real funciona ponta a ponta — ninguém nunca viu (AC-4.2.1/D78/A6); 2) que o rollback da migration roda (zero execuções — fecha na 1ª rodada real do CI); 3) que a janela do rate limit expira nem que o painel opera por teclado (e com o 4.3.13 dispensado: leitor de tela, toque real, :focus-visible e prefers-reduced-motion SEM medição nenhuma); 4) que os 🟡 dos gates sumiram (B465, B466, B468, B460–B464, B476, B477 abertos); 5) que produção assina — as 3 migrations do ICP só existem em dev; 6) que os 120 s do SIGNATURE_TIMEOUT_MS foram medidos (chute declarado até a D78).",
+        "relatorio": "docs/gates/icp-certillion-4-evaluator.md"
+      },
       "features": [
         {
           "id": "4.1",
           "categoria": "database",
           "descricao": "SignatureAttempt: a tabela que torna a retentativa segura e o consumo auditável.",
+          "superficie_de_teste": "O repositório de `SignatureAttempt` — as funções exportadas que gravam e retomam a tentativa — mais `psql` sob o papel `zyma_app` para as asserções de schema e RLS. ⛔ Não afirmar sobre o client do Prisma por dentro.",
           "caso_positivo": [
             "1. Migration: o modelo SignatureAttempt, com o unique em (tenantId, targetKind, targetId, sourceSha256) e dentro da RLS, MAIS `signingStartedAt DateTime?` em ProntuarioEntry — é a coluna que a 4.2 usa como trava da corrida, e ela nasce aqui.",
             "2. Antes de qualquer chamada, calcular o SHA-256 do PDF que VAI ser enviado e fazer upsert da tentativa.",
@@ -1904,23 +2003,24 @@
           "casos_alternativos": [
             "E se a Certillion cobrar e a gravação no S3 falhar: o crédito já foi gasto. Status fica ASSINADA com transactionId, o download é retentado; NUNCA re-assinar. É caso para reconciliar, não para esconder.",
             "E se o conteúdo mudou entre a tentativa e o retry: o sourceSha256 muda, então é OUTRA tentativa — e deve ser, porque é outro documento.",
-            "E se duas requisições concorrentes pelo mesmo alvo: o unique barra a segunda; ela lê a linha existente e retoma.",
+            "E se duas requisições concorrentes pelo mesmo alvo: a segunda é recusada com `SignatureInFlightError` (raio `item_recusado`, o lote segue) e o alvo é cobrado UMA vez. ⛔ **CORRIGIDO em 29/08/2026 — a redação anterior dizia *“o unique barra a segunda; ela lê a linha existente e retoma”*, e era FALSA.** O unique barra a segunda LINHA, nunca a segunda COBRANÇA: as duas requisições fazem `upsert` na mesma chave — upsert não colide, ele ATUALIZA —, as duas leem `transactionId` nulo no mesmo instante e as duas chamam o provedor. Medido contra o Postgres com o repositório de produção: **1 linha, 2 assinaturas ICP-Brasil reais** (achado F2 do gate `testar-sistema:falhas`, S1 do `verificar-seguranca:full`). ✅ Quem passou a garantir a não-cobrança é `SignatureAttempt.signingStartedAt`, a **trava do ato cobrado**, tomada num `UPDATE` condicional atômico DENTRO de `assinarComRetomada` — e portanto herdada por todo chamador, atual ou futuro. O unique continua sendo o que dá à tentativa um endereço estável, e o `transactionId` continua sendo o que faz a retentativa SEQUENCIAL só baixar. ☠️ Classe B432/D68: requisito literal virou crença compartilhada — a mesma frase estava copiada no comentário do `@@unique` em `schema.prisma`, e os dois textos foram corrigidos juntos.",
             "E se o documento expirou no servidor deles (~48 h): o document_hash é recusado; limpar o campo e refazer só o upload.",
             "E se errorDetail contiver dado de paciente: não pode. Só status.code, name, detail e HTTP."
           ],
           "acceptance_criteria": [
-            "`migrate` exit 0, rollback limpo, RLS cobrindo a tabela nova",
-            "Teste: falha no download NÃO dispara nova assinatura",
-            "Teste: falha na assinatura NÃO dispara novo upload",
-            "Teste: retry do mesmo conteúdo reaproveita a linha e não cria segunda tentativa",
-            "Teste: leitura cross-tenant devolve vazio",
-            "Teste: errorDetail nunca carrega conteúdo do documento"
+            "`pnpm --filter @repo/db exec prisma migrate deploy` exit 0; o rollback devolve o schema ao estado anterior (colunas conferidas antes → depois → antes); e `SELECT relrowsecurity FROM pg_class WHERE relname = 'SignatureAttempt'` devolve `t`. ⚠️ Rodar com `RUN_DB_TESTS=1` — B425: o comando padrão sai verde com 170 skipped — e sob o papel `zyma_app`. ⛔ NUNCA o `neondb_owner` da `DIRECT_URL` (B443). @spec:AC-4.1.1",
+            "Teste: com a linha já carregando `transactionId`, a retentativa NÃO dispara nova assinatura — só o download. Afirmar sobre o port dublê (zero chamadas ao passo de assinar), não sobre o valor de retorno. @spec:AC-4.1.2",
+            "Teste: com a linha já carregando `documentHash` e sem `transactionId`, a retentativa NÃO dispara novo upload — só a assinatura. Mesma forma de asserção: contagem de chamadas ao port. @spec:AC-4.1.3",
+            "Teste: retentar o MESMO `sourceSha256` reaproveita a linha — a contagem de `SignatureAttempt` para o alvo continua 1 depois de N tentativas. ⚠️ Varrer TODO o domínio de `targetKind` (prontuário e os 3 tipos de documento), não um só: fixture única prova o ponto, a SPEC cobra a função. @spec:AC-4.1.4",
+            "Teste: leitura de `SignatureAttempt` de outro tenant devolve vazio — nas DUAS portas, sem GUC nenhum e sob `withTenant` do tenant errado. ☠️ A policy sozinha não cobre checagem de FK: se a tabela referenciar alvo de outro tenant, a saída é FK composta. @spec:AC-4.1.5",
+            "Teste: `errorDetail` nunca carrega conteúdo do documento nem dado de paciente — afirmado sobre TODO o domínio de erros que o adapter produz (a lista de códigos do port, não uma fixture escolhida), verificando que o JSON gravado contém só `status.code`, `name`, `detail` e o HTTP. @spec:AC-4.1.6"
           ]
         },
         {
           "id": "4.2",
           "categoria": "api_endpoint",
           "descricao": "signDocument e signProntuario orquestrando os 3 passos, com a trava da corrida.",
+          "superficie_de_teste": "As actions exportadas `signDocument` e `signProntuario`. Toda asserção observa nessa fronteira, com o port da Certillion dublê — nunca nas funções internas de orquestração.",
           "caso_positivo": [
             "1. As actions chamam os 3 passos separados do port, com a retomada da 4.1 — nunca um método monolítico.",
             "2. 🔴 Trava da corrida (L1): `signingStartedAt` é gravado ANTES do upload. `editEntryWithinWindow` recusa enquanto estiver preenchido e dentro do timeout.",
@@ -1933,22 +2033,22 @@
           ],
           "casos_alternativos": [
             "E se o médico estiver com o formulário aberto quando a assinatura começa: o salvamento é recusado com mensagem clara, nunca descartado em silêncio.",
-            "E se a assinatura travar e não voltar: o timeout destrava, a entry volta ao estado anterior e o AuditLog registra.",
+            "E se a assinatura travar e não voltar: o timeout destrava, a entry volta ao estado anterior e o AuditLog registra. ⚠️ **PRECISÃO acrescentada em 29/08/2026 (achado F3)**: quem destrava a entry abandonada é a EXPIRAÇÃO (o predicado de `tomarTravaDaAssinatura` aceita carimbo vencido), nunca o destrave de outro processo. O destrave é **condicional ao dono** (`WHERE signingStartedAt = meuCarimbo`) — incondicional, o processo lento apaga o carimbo de quem o SUBSTITUIU e a entry fica editável com a assinatura do outro em voo.",
             "E se duas assinaturas concorrentes do mesmo prontuário: a segunda encontra a trava e recusa.",
             "E se pdfKey já existir: signProntuario já é idempotente nisso; manter.",
             "E se vier 212/218 (sem crédito no PSC): mensagem específica ao médico E alerta ao dono — bloqueia trabalho clínico.",
             "E se vier 400 USER_CANCELED: não é erro de sistema. Mensagem serena, sem stack trace, tentativa fica ERRO sem alarme."
           ],
           "acceptance_criteria": [
-            "Documento e prontuário assinados em homologação (evidência do validador externo cobrada como passo humano)",
-            "Teste com adapter lento: editEntryWithinWindow recusa durante a assinatura",
-            "Teste: assinatura que falha destrava a entry",
-            "Teste: assinatura travada expira e destrava",
-            "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a mudança na projeção",
-            "AuditLog registra o contentHash assinado",
-            "Teste: retry após erro não gera segunda cobrança",
-            "Teste: 212 produz mensagem em pt-BR e alerta",
-            "Rate limit por médico testado"
+            "Um documento e um prontuário assinados em homologação, com a evidência do validador externo anexada — passo humano: exige certificado real e olho humano. ⏳ DEPENDE DA D78 (o certificado de teste foi pedido ao fornecedor e o pedido está em voo); enquanto ela não fechar, este criterion NÃO é executável e o `done` que o ignorar é delimitado, não completo. @spec:AC-4.2.1:manual",
+            "Teste com adapter lento: `editEntryWithinWindow` recusa a edição enquanto a assinatura está em curso — a recusa é lida na action exportada, não na função interna. @spec:AC-4.2.2",
+            "Teste: **quem decide o destrave da entry é o estado da COBRANÇA, não a classe do erro** — as duas metades, sobre TODO o domínio de erros alcançáveis (derivado dos exports de `@repo/core` e de `lib/signature-attempt`, não de lista escrita à mão): **antes** de o passo cobrado voltar, toda falha destrava e a edição volta a ser aceita; **depois** de ele voltar, nenhuma falha destrava e a edição continua recusada até o ICP pousar. ☠️ REDAÇÃO CORRIGIDA em 29/08/2026, e a anterior ENUNCIAVA O DEFEITO: ela dizia \"assinatura que falha destrava a entry em TODA classe de falha\", que é exatamente o que o achado N4 do gate `testar-sistema:falhas` mediu como errado — download que falha DEPOIS da cobrança destravava a entry, o médico corrigia o texto, reassinava, e a assinatura paga atestava a versão ANTIGA (irreversível, sem segunda cobrança). ⚠️ A prosa original da SPEC dizia apenas \"assinatura que falha destrava a entry\"; o \"em TODA classe de falha\" foi acrescentado na numeração de 29/08 — foi a regra \"varra o domínio\" aplicada a uma propriedade que estava errada, e fortalecer o domínio da propriedade errada é pior que não varrer nada, porque o critério passa a PARECER rigoroso. ✅ Isto NÃO é afrouxamento pós-implementação: a exigência ficou mais forte em 2 posições de 23 elementos do domínio e mais fraca em ZERO. @spec:AC-4.2.3",
+            "Teste: **a ESPERA expira por `SIGNATURE_TIMEOUT_MS` e o médico recebe a resposta; a entry só destrava quando NENHUMA assinatura paga puder mais pousar** (o teto da cobrança); o estouro vai ao AuditLog. As duas direções do teto valem (`> SIGNATURE_TIMEOUT_MS` e `≤ 30 min`). ☠️ REDAÇÃO CORRIGIDA em 30/08/2026, proposta pelo gate `testar-sistema:features` (r3, §4): a anterior — *\"assinatura que trava e não volta expira, DESTRAVA A ENTRY e registra\"* — lida em sequência descrevia o destrave NO estouro do deadline, que é exatamente o defeito N2 (aos 120 s a espera acaba, mas a assinatura segue viva no fornecedor). As três cláusulas eram verdadeiras lidas separadas; a leitura sequencial enunciava o defeito — mesma doença do AC-4.2.3 original. ✅ Os testes já provavam o comportamento CONSERTADO antes da reescrita (o caso *\"estourado o deadline, a edição continua recusada\"* existe e a sabotagem SB7 o mata) — a redação é que corria atrás. ⛔ O valor de 120 s segue CHUTE até a D78 (não escrever que foi medido). @spec:AC-4.2.4",
+            "`pnpm --filter web lint` exit 0 — o guard clínico não acusa a entrada de `signingStartedAt` na projeção `CLINICAL_ACCESS_METADATA_ONLY`, arquivo fiscalizado pelo build (invariante 3). @spec:AC-4.2.5",
+            "Teste: o AuditLog registra o `contentHash` EFETIVAMENTE assinado — e ele bate com o SHA-256 dos bytes que foram ao provedor, não com um hash recalculado depois. É a prova de qual versão o PDF atesta. @spec:AC-4.2.6",
+            "Teste: retentar após erro não gera segunda cobrança — a contagem de chamadas ao passo de assinar do port continua 1 depois da retentativa sobre linha que já tem `transactionId`. @spec:AC-4.2.7",
+            "Teste: o código 212 (sem crédito no PSC) produz mensagem em pt-BR ao médico E alerta ao dono. A frase vem de `packages/contracts/src/signature.ts` (`mensagemSemCreditoNoPsc`, a copy da 2.3/D58) como LITERAL ÚNICA — ⚠️ concatenação colapsa a união de tipo para `string` e a trava evapora. 📝 PONTEIRO CORRIGIDO em 29/08/2026 (Q8): a redação original apontava `resposta-sem-confirmacao.ts`, que é o arquivo da família B446 — a copy do clique que NÃO recebe resposta. O 212 É uma resposta, então nunca foi de lá. ⚠️ É correção de FATO sobre o arquivo, não afrouxamento do criterion: a propriedade cobrada (literal única, sem concatenação) é a mesma de antes e já estava provada quando o erro foi achado. @spec:AC-4.2.8",
+            "Teste: 20 assinaturas do mesmo médico dentro de 5 min passam; a 21ª é recusada com mensagem clara; expirada a janela, a seguinte passa. Conta o ATO COBRADO (assinatura), não a requisição HTTP — decidido na Q5. ⚠️ O teto tem de comportar um lote de 4 artefatos E a retentativa dele, sem o produto disparar a própria trava. @spec:AC-4.2.9"
           ]
         },
         {
@@ -1956,6 +2056,7 @@
           "categoria": "frontend",
           "tipo_ui": "formulario",
           "descricao": "Assinar os artefatos da consulta de uma vez: um clique, N assinaturas independentes, com progresso item a item.",
+          "superficie_de_teste": "O `SignaturePanel` renderizado (`apps/web/components/scribe/signature-panel.tsx`), com as actions dublê. As asserções leem o que o médico vê e o que a action recebe — não o estado interno do componente.",
           "contexto": "Uma consulta produz até 4 artefatos assináveis — prontuário, receita, atestado e pedido de exame. Hoje são 4 cliques. O `SignaturePanel` (components/scribe/signature-panel.tsx) JÁ recebe `entry` e `documents` juntos e renderiza um botão por item: a superfície existe, falta a ação.",
           "decisao_de_arquitetura": "🔴 É orquestração NO CLIENTE sobre as actions que já existem — NÃO é o lote da API. O endpoint /signature aceita vários `hashes` numa chamada, e foi deliberadamente recusado: (a) não economiza dinheiro, porque o preço é por assinatura e não por chamada — 4 documentos custam 4 assinaturas dos dois jeitos; (b) cada documento ainda exige upload e download próprios, então o lote pouparia 3 idas de rede em ~12; (c) introduz falha parcial dentro de uma transação, com retomada de lote parcial, contra o modelo de SignatureAttempt por alvo que a 4.1 constrói. O lote de API só se paga em volume alto — fica reservado para o job de re-carimbo do acervo, que é outra SPEC (gap G1).",
           "caso_positivo": [
@@ -1979,20 +2080,338 @@
             "E se o prontuário estiver com `signingStartedAt` preenchido por outra aba: o item é recusado com mensagem clara e o lote segue para os documentos."
           ],
           "acceptance_criteria": [
-            "— baseline `formulario` aplicado: validação inline, botão desabilitado enquanto processa, erro sem perder a seleção, sucesso com feedback, dirty state, navegação por teclado —",
-            "Teste: 4 artefatos pendentes, um clique, 4 assinaturas registradas em SignatureAttempt",
-            "Teste: erro de sessão (249) no 2º item ABORTA o 3º e o 4º; o 1º permanece assinado",
-            "Teste: cancelamento do médico (400) no 2º item ABORTA o restante",
-            "Teste: erro do documento (713) no 2º item NÃO impede o 3º e o 4º — depende do erro de domínio `SignatureDocumentRejectedError`, criado na 1.2",
-            "`podeAssinar(n)` existe como ponto de extensão e é chamado antes da primeira assinatura do lote (o comportamento real dela chega na 5.1)",
-            "Teste: retentar depois de falha parcial não reenvia o que já assinou",
-            "Com 1 artefato pendente, o botão de lote não é renderizado",
-            "375px verificado e passada de acessibilidade — checkbox com rótulo associado e navegação por teclado"
-          ]
+            "Teste: enquanto o lote roda, o botão de disparo não aceita um segundo acionamento — e a asserção vale INCLUSIVE se ele for `type=\"submit\"`. ⚠️ `packages/ui/src/button.tsx:97` neutraliza o `onClick` quando `loading` mas NÃO o submit; foram 13 botões achados assim (B446), então a trava pode ser PINTURA. Afirmar sobre o efeito (nenhuma segunda chamada à action), nunca sobre o atributo `disabled`. @spec:AC-4.3.1",
+            "Teste: erro em qualquer item do lote não perde a seleção dos checkboxes — o médico continua vendo o que escolheu e retenta sem remarcar. @spec:AC-4.3.2",
+            "Teste: ao terminar, o painel EXIBE um resumo com quantos assinaram e quantos falharam, e o que ele exibe é o que o SERVIDOR mandou — nunca um contador do cliente. A asserção é sobre a fronteira: o painel chama `lerResumoDoLote` e escreve na tela os números que voltaram, inclusive quando o lote abortou no meio. ⚠️ Este criterion cobre METADE da propriedade; a outra metade — o servidor CONTAR certo — é o `AC-4.3.14`. Separá-las foi decisão de 29/08/2026: a frase única anterior misturava as duas e deixava a segunda sem trava nenhuma, e `lerResumoDoLote` ficou dublado nos 3 arquivos que o citam e executado por nenhum (5 mutações sobreviventes, gate `testar-sistema:discriminacao`). @spec:AC-4.3.3",
+            "Teste: sair da página com o lote em andamento dispara aviso — o análogo de dirty state neste painel, porque o que se perde de vista não é texto não salvo, é assinatura paga em curso. @spec:AC-4.3.4",
+            "Teste: o painel é operável só por teclado — marcar, desmarcar e disparar o lote, com ordem de tabulação previsível. @spec:AC-4.3.5",
+            "Teste: 4 artefatos pendentes, um clique, 4 assinaturas registradas em `SignatureAttempt`. @spec:AC-4.3.6",
+            "Teste: erro de sessão (249) no 2º item ABORTA o 3º e o 4º; o 1º permanece assinado. ⚠️ Ver `nota_de_dominio_do_lote`: um caso com 4 artefatos idênticos prova um PONTO, e o domínio desta regra é {posição da falha} × {classe do erro} × {quantidade do lote}. @spec:AC-4.3.7",
+            "Teste: cancelamento do médico (400 USER_CANCELED) no 2º item ABORTA o restante — é a falha mais provável de um lote, e se ele cancelou não quer continuar. @spec:AC-4.3.8",
+            "Teste: erro do documento (713) no 2º item NÃO impede o 3º e o 4º — depende do erro de domínio `SignatureDocumentRejectedError`, criado na 1.2. @spec:AC-4.3.9",
+            "Teste: `podeAssinar(n)` é chamado ANTES da primeira assinatura do lote — a asserção é sobre a ORDEM (nenhuma chamada ao port antes dela), não sobre a existência da função. Na 4.3 ela devolve sempre `{ ok: true, restante: null }`; o corpo real chega na 5.1. ⛔ Não inventar teto aqui. @spec:AC-4.3.10",
+            "Teste: retentar depois de falha parcial não reenvia o que já assinou — o item assinado sai da seleção e o port não é chamado para ele. @spec:AC-4.3.11",
+            "Teste: com 1 artefato pendente, o botão de lote não é renderizado — um botão de lote para um item é ruído. @spec:AC-4.3.12",
+            "Teste: o SERVIDOR conta certo. 🔴 `lerResumoDoLote` é executado de verdade contra o Postgres — nunca dublado — e os três baldes respondem ao que `SignatureAttempt` registrou: `BAIXADA` conta como assinado, qualquer outro status conta como falha, e alvo sem linha conta como não tentado. A varredura cobre o domínio: os três baldes, a tentativa MAIS RECENTE por alvo quando há mais de uma, e DOIS médicos na mesma clínica para prender a D58 (a franquia é do médico; o resumo do lote dele não conta o que a colega assinou no mesmo minuto). ☠️ A frase \"4 de 4 assinados\" tem de ser VERDADEIRA no instante em que é escrita — lição da B432/D68 —, e um número errado aqui faz o médico assinar de novo, o que CRIA cobrança. @spec:AC-4.3.14",
+            "375px verificado e passada de acessibilidade em navegador real: checkbox com rótulo associado e navegação por teclado. Passo humano. 🙋 **DISPENSADO PELO DONO em 29/08/2026, SEM EXECUÇÃO** — aprovado por decisão dele, não por teste que passou. ☠️ **Risco aceito, não teste que passou.** ⚠️ O gate `acessibilidade` rodou TRÊS vezes em Chrome real e cobriu parte do que este criterion pede (axe limpo em 6 estados com defeito plantado e visto · associação `for`/`id` provada por âncora · 0 nomes duplicados entre os 6 botões com WCAG 2.5.3 respeitado · resgate de foco em 4 cenários · 9 paradas de tabulação na ordem do DOM) — mas o que a dispensa deixa DE FORA ninguém mediu: **leitor de tela real** (NVDA/VoiceOver — o gate declarou que não afirmaria como `14:42` é falado sem ter um na mão), **dedo em aparelho de verdade**, **`:focus-visible` com a aba em foco do sistema** (`document.hasFocus()` é false na bancada) e **`prefers-reduced-motion` acionado de verdade**. ⛔ Não escrever que este criterion \"passou\". @spec:AC-4.3.13:manual"
+          ],
+          "baseline_ui": {
+            "arquetipo_herdado": "formulario (criterios-ui.md)",
+            "traduzido_em": "AC-4.3.1 a AC-4.3.5",
+            "por_que_traduzir": "🔴 O painel de assinatura NÃO é um formulário de create/edit: não há campo para validar nem preenchimento a perder. Colar os 6 itens do baseline canônico produziria criteria que passam por VACUIDADE — a mesma classe de 'requisito literal vira crença compartilhada' que fez seis gates aprovarem o rodapé mentiroso (B432/D68). Decidido na Q4.",
+            "nao_repete_o_AC_3_2_6": "O defeito do AC-3.2.6 era critério de UI numa feature que NÃO é tela. A 4.3 é tela, então aquele defeito não se repete; o irmão dele, sim — arquétipo de UI errado para a tela que ela é. É o que esta tradução fecha.",
+            "itens_descartados": [
+              "Validação inline por campo — SEM OBJETO: o painel não tem campo de entrada, só checkboxes e um botão.",
+              "Máscaras/formatos locais (CPF, telefone, R$, datas) — SEM OBJETO pela mesma razão; já vinha ausente da linha original."
+            ],
+            "item_traduzido": "Dirty state deixou de ser 'aviso ao sair com alterações não salvas' e virou AC-4.3.4, 'aviso ao sair com o lote em andamento' — aqui o que se perde não é texto, é assinatura paga em curso."
+          },
+          "nota_de_dominio_do_lote": "⚠️ A regra de abortar/seguir (AC-4.3.7, AC-4.3.8, AC-4.3.9) é uma PROPRIEDADE, e a asserção tem de varrer o domínio dela: {posição da falha no lote} × {classe do erro: sessão/certificado, cancelamento, timeout, documento} × {quantidade de itens}. Um caso com 4 artefatos idênticos e falha sempre no 2º prova UM PONTO. Lastro: B442, quatro episódios num lote só em que a trava era honesta e o domínio era uma CRUZ em vez de uma GRADE.",
+          "page_structure": {
+            "rota": "Não é rota nova — é o `SignaturePanel` (`apps/web/components/scribe/signature-panel.tsx`, 603 linhas) dentro da tela de consulta. A superfície JÁ EXISTE e já recebe `entry` e `documents` juntos; falta a ação de lote.",
+            "tipo_ui": "formulario (arquétipo herdado — ver `baseline_ui`: os itens sem objeto foram descartados com razão escrita)",
+            "layout": "O painel hoje lista o prontuário e cada documento com um botão individual. A 4.3 acrescenta uma coluna de seleção e um botão único acima da lista. ⛔ Os botões individuais PERMANECEM — quem assina um por vez não perde nada.",
+            "regioes": [
+              {
+                "regiao": "Cabeçalho do lote",
+                "componentes": [
+                  "contador de selecionados",
+                  "botão 'Assinar selecionados (N)'"
+                ],
+                "dados": "N = artefatos pendentes marcados. Todos marcados por padrão.",
+                "⚠️": "Com 1 pendente, esta região inteira não é renderizada (AC-4.3.12). Se o botão for `type=\"submit\"`, a trava de `loading` do `button.tsx` NÃO o segura (AC-4.3.1)."
+              },
+              {
+                "regiao": "Lista de artefatos",
+                "componentes": [
+                  "checkbox com rótulo associado",
+                  "nome do artefato",
+                  "estado do item",
+                  "botão individual (preexistente)"
+                ],
+                "dados": "`entry` + `documents`, já recebidos pelo componente hoje.",
+                "estados_por_item": [
+                  "pendente",
+                  "assinando",
+                  "assinado",
+                  "erro"
+                ],
+                "⚠️": "Artefato já assinado não aparece com checkbox — aparece com selo e data."
+              },
+              {
+                "regiao": "Resumo do lote",
+                "componentes": [
+                  "quantos assinaram",
+                  "quantos falharam",
+                  "caminho de retentar só os que falharam"
+                ],
+                "dados": "🔴 Lido do que `SignatureAttempt` registrou, NÃO de contador do cliente (AC-4.3.3).",
+                "⚠️": "Aparece ao fim do lote, inclusive quando ele abortou no meio — abortado também é fim."
+              }
+            ],
+            "estados_da_pagina": [
+              "sem artefato pendente (nada a assinar)",
+              "com 1 pendente (sem botão de lote)",
+              "com 2+ pendentes",
+              "lote em curso",
+              "lote abortado no meio",
+              "lote concluído"
+            ]
+          }
         }
       ],
       "prompt_de_execucao": "docs/sessoes/prompt-sprint-4-icp-certillion.md (gerado em 28/08/2026)",
-      "pre_condicao_do_prompt": "🔴 Os 24 acceptance criteria deste sprint NAO estao numerados nem taggeados — medido em 28/08/2026: zero ocorrencias de @spec: nos criteria das features 4.1, 4.2 e 4.3. E a mesma lacuna que mantem o sprint 6 em rascunho e que o evaluator apontou em QUATRO avaliacoes seguidas sobre o AC-3.2.6: sem numero, nenhum teste carrega tag, o check-spec-tags nao tem o que conferir, e o evaluator nao consegue reprovar por criterion ausente. ⛔ Passar pela skill criar-specs em modo Revisar ANTES da primeira linha de codigo — e isso e trabalho do product-manager, nao do coder."
+      "pre_condicao_do_prompt": "✅ RESOLVIDA em 28/08/2026, pela `criar-specs` em modo Revisar, ANTES da primeira linha de código — ver `criteria_nota` e as Q4/Q5. O sprint 4 tem 28 acceptance criteria numerados e taggeados `@spec:AC-4.x.y`. ⛔ NÃO REABRIR. | TEXTO ORIGINAL, mantido porque a próxima sessão precisa saber o que era: 🔴 Os 24 acceptance criteria deste sprint NAO estao numerados nem taggeados — medido em 28/08/2026: zero ocorrencias de @spec: nos criteria das features 4.1, 4.2 e 4.3. E a mesma lacuna que mantem o sprint 6 em rascunho e que o evaluator apontou em QUATRO avaliacoes seguidas sobre o AC-3.2.6: sem numero, nenhum teste carrega tag, o check-spec-tags nao tem o que conferir, e o evaluator nao consegue reprovar por criterion ausente. ⛔ Passar pela skill criar-specs em modo Revisar ANTES da primeira linha de codigo — e isso e trabalho do product-manager, nao do coder.",
+      "criteria_nota": "Numerados e taggeados `@spec:AC-4.x.y` em 28/08/2026, pela `criar-specs` em modo Revisar, ANTES da primeira linha de código — era a pré-condição registrada em `pre_condicao_do_prompt`. São 28 (6 na 4.1, 9 na 4.2, 13 na 4.3), contra os 24 em prosa de antes: o baseline de UI da 4.3 era UMA linha com seis propriedades dentro e virou cinco criteria traduzidos para o que o painel é (Q4). DOIS são `:manual` — AC-4.2.1 (homologação com validador externo, ⏳ travado pela D78) e AC-4.3.13 (375px + acessibilidade).",
+      "dispensas_do_dono": {
+        "quando": "2026-08-29",
+        "quem": "o dono, por decisão explícita no fechamento do sprint",
+        "o_que": "AC-4.3.13 (*\"375px verificado e passada de acessibilidade em navegador real: checkbox com rótulo associado e navegação por teclado\"*) marcado como APROVADO PELO DONO, SEM EXECUÇÃO.",
+        "natureza_do_registro": "☠️ Isto NÃO é 'o teste passou'. É o dono aceitando o risco de não executar. A distinção existe porque a lição mais cara desta SPEC (B432/D68) foi exatamente um registro que AFIRMAVA algo não verificado — seis gates aprovaram um rodapé que dizia 'assinado' antes de existir assinatura. Registro que induz a erro é o defeito, não a formalidade. É a mesma redação do `dispensas_do_dono` do sprint 3 (AC-3.2.3 e AC-3.3.2), de propósito.",
+        "o_que_os_gates_JA_cobriram_deste_criterion": "O `acessibilidade` rodou TRÊS vezes em Chrome real: `axe` limpo em 6 estados, com defeito plantado e visto (o instrumento foi aferido) · associação `for`/`id` provada por âncora de um nó · os três botões antes idênticos agora distintos, com WCAG 2.5.3 (*Label in Name*) respeitado nos 6, inclusive no estado `Tentar de novo` · resgate de foco medido em 4 cenários, com o 3º da rodada anterior REFEITO por ser vácuo · 9 paradas de tabulação na ordem do DOM.",
+        "o_que_a_dispensa_deixa_DE_FORA_e_ninguem_mediu": "⚠️ **Leitor de tela real** (NVDA/VoiceOver — o gate declarou que não afirmaria como `14:42` é falado sem ter um na mão) · **dedo em aparelho de verdade** (o alvo de 44px foi medido por `elementFromPoint`, não por toque) · **`:focus-visible` com a aba em foco do sistema** (`document.hasFocus()` é false na bancada) · **`prefers-reduced-motion` acionado de verdade**. ⛔ Nenhuma dessas quatro tem cobertura, e nenhuma sai de suíte — só de gente com o aparelho na mão.",
+        "consequencia": "O `evaluator` conta este criterion como DISPENSADO, nunca como 🟢. Quem retomar o épico herda a lacuna sabendo dela: ela é declarada, não esquecida. Está também em `docs/CHECKLIST-LANCAMENTO.md`, seção A6."
+      },
+      "estado_dos_dois_outros_manual": {
+        "AC-4.2.1": "🔴 **ABERTO e travado pela D78** — assinar em homologação e cobrar a evidência do validador externo depende de um certificado que a Zyma não tem e não vai ter (D60). O pedido ao fornecedor está **EM VOO desde 28/08/2026, sem resposta**. ⚠️ E a própria D78 avisa: se o certificado vier de HOMOLOGAÇÃO, o PDF pode não validar no `validar.iti.gov.br`, e aí fecha só a metade **técnica** do bloqueio A6 — a metade de PRODUTO (*'um médico assinou uma receita de verdade'*) continua exigindo o médico. ⛔ **Não é resolvível por nós**: não registrar como pendência de código.",
+        "AC-4.1.1": "🟡 **PARCIAL.** Provados: `migrate status` → **62 migrations**, *up to date*, exit 0; RLS com `relrowsecurity` **e** `relforcerowsecurity` = `true`. **NÃO medido: o rollback** — exige banco descartável, e o de dev é compartilhado (`AGENTS.md`, 'Dois bancos Neon'). ✅ **O caminho passou a existir neste sprint**: o CI sobe um `postgres:17` efêmero que morre com o job, e é exatamente o banco descartável que faltava — este item fecha na primeira execução real desse job com o rollback dentro. ⚠️ Falta também asserção de schema para a coluna nova: a suíte de RLS cobre `ProntuarioEntry.signingStartedAt` e não tem caso equivalente para `SignatureAttempt.signingStartedAt` (B472)."
+      },
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "🔴 REPROVOU — 20 🟢 · 2 🔴 · 4 🟡 · 2 ⏸️ de 28",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-features.md",
+          "resumo": "Reprovou por suíte vermelha no HEAD (bomba-relógio na fixture) e 4 cláusulas sem cobertura. ⚠️ Das 13 sabotagens, 13 mataram o criterion que prometiam — forte para este repo. Achou a armadilha que valeu para todos: worktree com `node_modules` juncionado NÃO isola `@repo/*` (symlinks do pnpm são absolutos), e a mutação em `packages/core` ficou inerte com a suíte 74/74 verde."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "🔴 REPROVOU — 4 🔴, 3 🟡; 11 vermelhos de asserção, 0 de explosão",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas.md",
+          "resumo": "F1 bomba-relógio · F2 duas requisições concorrentes no mesmo DOCUMENTO cobram duas vezes (`linhas=1 · ASSINAR=2`) · F3 `liberarTravaDaAssinatura` incondicional apaga o carimbo de outro processo · F4 se a escrita do `transactionId` falha, a prova da cobrança evapora e a retentativa recobra."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "🔴 REPROVOU — 1 🔴 (S1), 4 🟡, 2 🔵",
+          "evidencia": "docs/gates/icp-certillion-4-verificar-seguranca-full.md",
+          "resumo": "S1 é o F2 por outro caminho, medido contra o Postgres: `expect(cobrancas).toBe(1)` reprovou com `expected 2 to be 1`. O `@@unique` garante uma LINHA, nunca uma COBRANÇA. `signProntuario` protegido; `signDocument` sem trava."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "🔴 REPROVOU — 1 🔴 aberto, 2 correções aplicadas e re-medidas",
+          "evidencia": "docs/gates/icp-certillion-4-conserta-design-ruim.md",
+          "resumo": "🔴 Duas receitas do mesmo paciente na mesma consulta comparam iguais campo a campo a 375px. Corrigiu e re-mediu o contraste do erro (5,63→6,46 claro; 7,52→10,07 escuro) e a concordância do resumo. O medidor foi aferido antes e pegou um erro do próprio gate (opacity não composta: 6,74:1 lido, 1,94:1 real)."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "🟢 PASSA com reserva declarada — 1 🔴 achado e corrigido, 2 🟡",
+          "evidencia": "docs/gates/icp-certillion-4-acessibilidade.md",
+          "resumo": "🔴 O foco caía no `<body>` no fim do lote por DOIS caminhos, medido em Chrome — e o jsdom afirmava o contrário. Conserto que RESGATA e não sequestra. ⚠️ A reserva: a árvore não parou quieta durante a medição (outro gate mutava produção), o que invalida veredito de suíte/lint/build da rodada."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 1,
+          "quando": "2026-08-29",
+          "contra": "31181c2",
+          "resultado": "⏸️ PARCIAL — interrompido, sem taxa declarada",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao.md",
+          "resumo": "Interrompido por decisão minha (colisão de árvore). Descartou a própria campanha de 29 mutações em vez de reportá-la: com a base vermelha pela bomba-relógio, o classificador por exit code declarava morte incondicional — teria sido 🟢 falso sobre travas nunca exercitadas. Achou o T2: `signature-quota.ts` com execução ZERO."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🟢 APROVA — nenhum 🔴 em aberto",
+          "evidencia": "docs/gates/icp-certillion-4-verificar-seguranca-full-rerun.md",
+          "resumo": "S1 fechado e provado por sonda PRÓPRIA (não reusou a do coder), na grade `{DOCUMENT,PRONTUARIO} × {2,3,5}` — `assinar = 1` nas seis células. Discriminação feita: neutralizando a trava, a mesma sonda volta a acusar 2, 3 e 5. RLS da coluna nova medida nas quatro portas; privilégios da coluna NOVA comparados aos de uma VELHA (idênticos ⇒ regime de tabela). 🟡 N1 novo: o `transactionId` não sobrevive ao scrubbing."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🟢 APROVA DELIMITADO — 21 🟢 · 0 🔴 · 5 🟡 · 2 ⏸️ de 28",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-features-rerun.md",
+          "resumo": "Isolou `@repo/*` ANTES da 1ª medição e provou o isolamento (a mutação inerte da rodada 1 passou a matar 5 casos). 25 sabotagens, 24 mataram o alvo. A que não matou é prova experimental do 🟡 do AC-4.3.3: trocar `BAIXADA` por `ASSINADA` no `lerResumoDoLote` real deixa a suíte inteira (2122 casos) idêntica à pristina. Rebaixou o AC-4.1.1 a 🟡 (rollback não medido)."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🟢 PASSA — 1 🟡 novo criado pelo próprio conserto",
+          "evidencia": "docs/gates/icp-certillion-4-acessibilidade-rerun.md",
+          "resumo": "Defeito plantado antes de aceitar qualquer zero, em Chrome real: `axe` dá `[]` e acende `button-name ×4` ao arrancar o `for`. 🟡 O desempate chegou ao checkbox e ao `aria-label` do download, mas NÃO ao botão do item — três botões com nome acessível `\"Assinar\"` na mesma lista, cada um uma assinatura cobrada."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🔴 REPROVOU — F1 a F4 fechados, achado novo N2",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-rerun.md",
+          "resumo": "Remediu F2/F3/F4 com instrumento PRÓPRIO (barreira no `tomarTravaDaCobranca`, não no `abrir`). 🔴 N2: `comDeadline` é `Promise.race` e não há `AbortController` em ponto nenhum — aos 120 s a entry destrava, a assinatura continua viva, conclui e cobra. As duas travas discordam por 8 minutos. Declarou que a raiz é anterior ao lote e passou pela própria 1ª rodada dele."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🔴 REPROVOU — o desempate não chega à tela",
+          "evidencia": "docs/gates/icp-certillion-4-conserta-design-ruim-rerun.md",
+          "resumo": "A hora foi para o FIM do rótulo e o `truncate` come o fim primeiro. 1280px cabe 175px e precisa 310px — o DESKTOP é pior que o celular (`aside` de 20rem). Na tela real, 6 rótulos e 4 duplicados; `[title]` na região = 0. Dois instrumentos independentes, ancorados com a hora plantada no início. Conserto proposto e medido, não aplicado: hora na frente, custo 0px."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 2,
+          "quando": "2026-08-29",
+          "contra": "437b3d6",
+          "resultado": "🔴 REPROVOU — 51,0% como o CI roda (78,4% com a flag); 11 sobreviventes",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-rerun.md",
+          "resumo": "Reprovou NÃO PELA TAXA, PELO LUGAR: as garantias que dão nome ao sprint viviam só atrás de `RUN_DB_TESTS=1`, que o `ci.yml` não ligava — em PR nenhum passariam verde anular a trava do ato cobrado, restaurar o F3, apagar a gravação do `transactionId` ou matar o `SignatureProofLostError`. M03 restaura o defeito F3 e passa; M07 tem fixture que envelhece em função da própria constante que testa; M47/M48 deixariam os 3 tipos de documento assinar com perfil de prontuário."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 3,
+          "quando": "2026-08-29",
+          "contra": "866e54e",
+          "resultado": "🟢 PASSA — o 🔴 de duas rodadas fechado, 2 🟡 novos",
+          "evidencia": "docs/gates/icp-certillion-4-conserta-design-ruim-r3.md",
+          "resumo": "4 de 4 distintos nos três viewports, ancorado (replantando a hora no fim cai para 3 de 4). ⚠️ Mediu a PRÓPRIA TRAVA: variando o orçamento de 14 a 34, a constante de 24 NÃO é o que protege o 🔴 — com a hora no caractere 1, qualquer orçamento ≥ 6 aprova; o limiar real é 23. Rótulo durante o lote foi de 2,05:1 para 9,35:1. 🟡 `label[for]{cursor:pointer}` fora de `@layer` (157 `<Label>`) · a 320px o `Pedido de exame` corta e a trava não vê."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 3,
+          "quando": "2026-08-29",
+          "contra": "866e54e",
+          "resultado": "🟢 PASSA — o 🟡 da rodada 2 fechado",
+          "evidencia": "docs/gates/icp-certillion-4-acessibilidade-r3.md",
+          "resumo": "axe em Chrome real, 6 estados, `[]`, com defeito plantado e visto. Os três `\"Assinar\"` ficaram distintos e WCAG 2.5.3 respeitado nos 6 botões. A diferença entre dois nomes saiu do caractere 51 de 54 para o caractere 1. ☠️ Corrigiu um número do PRÓPRIO gate na rodada 2: tinha lido `textContent` em vez do nome acessível — no `loading` o botão fica SEM nome, defeito pré-existente do `button.tsx`."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 3,
+          "quando": "2026-08-29",
+          "contra": "866e54e",
+          "resultado": "🟢 APROVADO — 64/67 mortas = 95,5%, como o CI roda hoje",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r3.md",
+          "resumo": "Não acreditou no `ci.yml`, mediu: `pnpm --filter web test` fecha em 2159 casos com 1 skipped, contra 91 na rodada anterior — 90 casos passaram a executar, e são a trava do ato cobrado, o destrave F3 e o `SignatureProofLostError`. M47/M48 decididos POR MUTAÇÃO (plantou uma indistinguível do código certo em produção; ela morre). 314 vermelhos de asserção contra 27 de explosão. 🔴 Achado que sai do sprint: `apps/web/test/setup.ts` não carrega dotenv, e sem `DATABASE_URL` os 39 casos de banco ficam `skipped` — a rodada não fica vermelha, fica SILENCIOSA."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 3,
+          "quando": "2026-08-29",
+          "contra": "866e54e",
+          "resultado": "🔴 REPROVOU — o N2 fechou, achado novo N4",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r3.md",
+          "resumo": "Jogou fora as próprias sondas da rodada 2 (elas simulavam o `finally` à mão e o conserto pôs a condição dentro da action — repeti-las mediria a cópia do código defeituoso). 🔴 N4: o predicado pergunta \"que erro foi?\" quando a pergunta é \"o passo cobrado já voltou?\". Download que falha DEPOIS da cobrança destrava a entry; o médico corrige e reassina, e a assinatura atesta a versão ANTIGA. ☠️ E dois casos tagueados AFIRMAM o defeito — o próximo conserto nasce vermelho por causa deles."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 4,
+          "quando": "2026-08-29",
+          "contra": "ab856aa",
+          "resultado": "🔴 REPROVOU — o N4 fechou no eixo mirado; achados novos N5 e resíduo do N4",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r4.md",
+          "resumo": "☠️ N5 — O PRONTUÁRIO É ASSINADO COM ICP-BRASIL E O PDF SAI VAZIO. Medido ponta a ponta: o que a action enviou = 1420 B, idêntico ao render VAZIO; com o texto da entry seriam 1547 B. Causa: `splitEntry` embrulha duas vezes (`splitClinical(meta, { content }, access)` devolve `content: { content: … }`) e `pdf.ts:724` lê `input.content[key]` um nível acima do dado — toda seção sai `undefined`. O `as StructuredProntuario` em `signature.ts:1005` é o que faz o `tsc` calar. PRÉ-EXISTENTE (`79b5f13` + `3752754`), mas é ESTE sprint que o transforma em assinatura real, paga e irreversível. ⚠️ Escapou porque das CINCO suítes que tocam o PDF, TRÊS dublam o gerador (uma devolve constante) e DUAS o alimentam com a forma crua que a action não usa — ninguém testou o caminho real. | RESÍDUO DO N4: o carimbo expira aos 600 s e a assinatura paga não expira nunca (o `pdfKey` é grudento). Entre 601 s e 1799 s a sequência completa de novo — o conserto removeu 600 s de uma janela de 1800 s. É a doença do N2 com sujeitos novos: dois relógios para a mesma pergunta, um com teto e outro sem. | ✅ O que FECHOU e ele remediu com instrumento próprio: o eixo do N4 (três origens, inclusive a falha da nossa própria gravação, seguram a entry; âncora oposta destrava antes da cobrança) · o M15 · a porta `temAssinaturaPagaPendente`, medida limpa em três cenários. | ☠️ TRÊS erros do próprio instrumento declarados antes de virarem veredito — e foi puxando o fio de um deles (comparou o objeto errado no [R4b]) que ele achou o N5."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 4,
+          "quando": "2026-08-29",
+          "contra": "ab856aa",
+          "resultado": "🔴 REPROVOU pelo DOMÍNIO, não pela taxa — 20/25 = 80,0% de mortalidade",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r4.md",
+          "resumo": "63 vermelhos de ASSERÇÃO, ZERO de explosão · 7/7 âncoras anti-vácuo mortas · 109 rodadas de vitest. ☠️ O DIAGNÓSTICO QUE REPROVA: o conserto do N4 declara TRÊS instantes em que uma assinatura paga pode pousar sobre a entry; mutando os três, a malha guarda UM E MEIO. | As 4 lacunas, todas provadas por sonda que passa no pristino e reprova sob a mutação: 🔴 P10 — a retomada pura nasce muda (os 2116 casos do `apps/web` ficam IDÊNTICOS sob a mutação); a janela abre depois do vencimento do carimbo e a assinatura paga pousa sobre o texto corrigido. 🔴 P14 — a janela entre a cobrança e a gravação, que o próprio comentário chama de \"o contrato\": NÃO existe um único caso em que a gravação falhe (o dublê do `putObject` não tem gancho de falha). 🟡 P13 — ninguém olha a trava depois do caminho feliz. 🟡 P15 — `transactionId: { not: null }` não é afirmada. | ⚠️ A TRAVA DE INVENTÁRIO TEM MARGEM DE 2 CLASSES porque A ÂNCORA DELA ITERA A PRÓPRIA CONSTANTE QUE DEVERIA GUARDAR — é a \"semente\" da B442 pela TERCEIRA vez neste sprint. E o `set` de `criarEstadoDaCobranca` não tem trava nenhuma. | ✅ Confirmou EXATOS os dois números do coder (`aoCobrar` não subir mata 3; destrave incondicional mata 4) e o M15 da rodada 3. Reaproveitou da rodada 3 sem remedir, declarado: rótulo, resumo do lote, franquia e mapa de perfis. | ☠️ Dois erros do próprio instrumento declarados, incluindo uma sonda que casava trecho COMUM às duas frases e as aprovava como equivalentes."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 5,
+          "quando": "2026-08-29",
+          "contra": "985a5b6",
+          "resultado": "🔴 REPROVOU — N5 e N4-residual fechados; achados novos N6, N7, N8",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r5.md",
+          "resumo": "N6: `renderProntuarioPdf` não determinístico (CreationDate/ModDate do relógio) quebrava a âncora de idempotência da 4.1 — o mesmo texto renderizado em dois segundos abria duas linhas e cobrava duas vezes (caminho T1→T2→T1). N7: a trilha do órfão gravava o MESMO hash nos dois lados da divergência, e nenhum era o atestado. N8: `signedKey` endereçada pelo texto — duas assinaturas pagas distintas do mesmo texto colidiam e a segunda apagava a primeira. O gate jogou fora as próprias sondas da r4 (mediriam a cópia do código antigo) e declarou 4 erros de instrumento antes de virarem veredito."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 5,
+          "quando": "2026-08-29",
+          "contra": "985a5b6",
+          "resultado": "🔴 REPROVOU — 14/19 = 73,7%; as 4 lacunas da r4 FECHADAS, 5 novas (Q03/Q05/Q06/Q09/Q13)",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r5.md",
+          "resumo": "As 4 lacunas da r4 fecharam com os números do coder confirmados exatos. Novas: Q03 (chave do assinado de volta ao id e nada acende) · Q13 (o conserto da relação de inventário removeu o guarda do PREDICADO — estreitável de 21 para 11 classes sem piscar, e a relação nova tinha o MESMO vício com a MESMA margem de 2 por outro caminho) · Q05/Q06/Q09. N5 guardado nas DUAS metades (com e sem cast de resgate). P09 julgado ⚪ (o coder estava certo). 6/6 sondas de refatoração sobreviveram."
+        },
+        {
+          "gate": "testar-sistema:falhas",
+          "rodada": 6,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — N6, N7 e N8 fechados; 13/13 sondas próprias",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-falhas-r6.md",
+          "resumo": "Instrumento próprio: render REAL com 1,23 s de parede → SHAs idênticos, com anti-tautologia nos dois eixos; o cenário T1→T2→T1 ponta a ponta dá 2 cobranças (nunca 3), e o dublê impuro de controle na mesma cena dá 3 — a cena ainda enxergaria a regressão. Trilha do órfão com lados DIFERENTES e ids casados pela linha da 4.1; ida-e-volta da chave devolve null para formato alheio; duas assinaturas pagas → duas chaves, a primeira intacta byte a byte. 🟡 novo de fronteira de migração com população ZERO (anotado na D84). O verde não afirma os 🟡 declarados (B465/B466/B468/B469)."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 3,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — nenhum 🔴 no delta de ~3.800 linhas; N1 fechado",
+          "evidencia": "docs/gates/icp-certillion-4-verificar-seguranca-full-r3.md",
+          "resumo": "A pergunta LGPD central (fronteira achatada do content): metadata-only devolve content: null, o select nem pede a coluna, e banco que desobedecesse o select não fura o splitClinical — sonda 4/4 com discriminação. Chaves S3 com transactionId não são capability; CAS do icpSignedAt sem vetor externo; trilha do órfão só com hashes e ids opacos (clinicalFieldsPresent = []). 🔵 novo R1: o furo do scrubText é MAIOR que o declarado — transactionId numérico de 10-11 dígitos sairia [digitos-pessoais]; direção segura (perde o fio, não vaza). B441/B430/B447/B373 não voltaram."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 3,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU DELIMITADO — 24 🟢 · 0 🔴 · 3 🟡 · 2 ⏸️ de 29",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-features-r3.md",
+          "resumo": "Nada herdado da r2: 285 casos dos 14 arquivos do sprint, 285 verdes; 7 sabotagens, 17 mortes, todas por asserção nomeada. Resposta explícita ao evaluator sobre o AC-4.2.3 reescrito: os testes PROVAM a redação de hoje — 2 posições provadas pelo transactionId × domínio derivado por import() dinâmico (21 classes + 2 crus), e a redação antiga era INTESTÁVEL sem aprovar o defeito. Delimita: AC-4.1.1 (rollback com zero execuções em qualquer bancada — sem Docker local e o CI novo sem runs) · AC-4.2.9 (janela nunca desliza) · AC-4.3.5 (zero eventos de teclado, e com o 4.3.13 dispensado NINGUÉM mediu teclado no painel) · os 2 ⏸️. Dos 4 🟡 da r2, DOIS fecharam com prova experimental. Achou que o AC-4.2.4 precisava da mesma cirurgia do 4.2.3 — proposta aplicada."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 4,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — herança da r3 provada por identidade git",
+          "evidencia": "docs/gates/icp-certillion-4-conserta-design-ruim-r4.md",
+          "resumo": "git diff 866e54e..a4e8b1e sobre packages/ui, componentes e design system = VAZIO — o DOM que a r3 mediu é o mesmo, herança declarada e condicionada (morre no 1º commit de UI). O que mudou foi medido: N5 sem regressão na tela (tipo de 13 chaves torna .content.content incompilável; ReviewClient 57/57), copy nova só por toast com literal única 4/4. 🟡 novo (lente 1 de 2): a frase do órfão convida a assinar novamente SEM nomear que repete a cobrança (D58) — B476. B460-B464 reconferidos, nenhum piorou."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 4,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — mesma identidade git; jsdom só para montagem, nunca foco",
+          "evidencia": "docs/gates/icp-certillion-4-acessibilidade-r4.md",
+          "resumo": "Mesma prova de identidade da r3 (0-diff nas superfícies de UI). 🟡 novo (lente 2 do MESMO achado, um ID só): o toast do órfão vive ~8 s para 28 palavras e é a única explicação de uma assinatura paga-e-não-aplicada — alcançabilidade por teclado e anúncio por leitor de tela entram como sub-item do AC-4.3.13, que segue dispensado. O verde não afirma a veracidade do resumo no cenário F5/B465 nem nada sobre N6/N7/N8 — território do falhas."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 6,
+          "quando": "2026-08-30",
+          "contra": "a4e8b1e",
+          "resultado": "🟢 APROVOU — 12/13 = 92,3% como o CI roda; sobrevivente único ⚪ equivalente (campanha contra a4e8b1e; M9 morto em a9f0e17 — ver a consolidação no resumo)",
+          "evidencia": "docs/gates/icp-certillion-4-testar-sistema-discriminacao-r6.md",
+          "resumo": "Reprovou primeiro contra a4e8b1e por UMA lacuna: o sobrevivente N7-c, aceito como \"declarado\" por duas campanhas, teve a razão estrutural PROVADA FALSA por execução — a cobrança não anda junto do render, e execução que morre entre os dois deixa a linha dos bytes atestados aberta e NÃO PAGA; a busca larga nomearia a transação de OUTRO episódio. A sonda [S6] virou trava permanente (a9f0e17, só teste, zero produção) e a M9 morreu nos DOIS instrumentos — no meu: arquivo 58/58 pristino, 1 vermelho de asserção sob a mutação, suíte inteira de 2138 casos MORTA NO CI com exatamente 1 vermelho. ⚠️ CONSOLIDAÇÃO DO `contra` pelo evaluator no fechamento (30/08): o registro original dizia `a4e8b1e + a9f0e17 (adendo)` — dois commits num campo cujo contrato é um. Ficou `a4e8b1e`, o commit da CAMPANHA; a ponte para `a9f0e17` (o commit SÓ de teste onde a M9 morreu) é identidade de produção — `git diff a4e8b1e..a9f0e17 -- apps packages` sem test/docs = VAZIO, conferido pelo evaluator, que também rodou a suíte inteira do HEAD com a [S6] dentro (2185 verdes). Nenhuma medição alterada. 19 asserções, 0 explosões, âncoras 4/4, sondas de refatoração 6/6 sobrevivem. Achado de produto §3.1 registrado como B477 (a trilha narra textoAtestado de texto que ninguém pagou — decisão de produto sobre o que a trilha promete)."
+        }
+      ]
     },
     {
       "id": 5,
@@ -2086,7 +2505,9 @@
             "375px verificado"
           ]
         }
-      ]
+      ],
+      "prompt_de_execucao": "docs/sessoes/prompt-sprint-5-icp-certillion.md (gerado em 30/08/2026)",
+      "pre_condicao_do_prompt": "🙋 O PRIMEIRO ATO DA SESSAO E DISCUTIR AS TRES PRE-CONDICOES COM O DONO — pedido dele, por escrito, em 30/08/2026. Nenhuma se executa antes da conversa (AskUserQuestion, uma por vez): a Q2 se decide com a sugestao e as alternativas na mesa, as INVARIANTES se aprovam com ele antes de a criar-specs numerar, e o acrescimo dos dois gates se confirma porque escopo de verificacao e dele. Discutir nao e diluir: sem a Q2 respondida o sprint segue `bloqueado`. | 🔴 TRES pre-condicoes, na ordem: (1) a Q2 segue SEM RESPOSTA e o sprint segue `bloqueado` — nenhuma linha de codigo antes de o dono dar os tres numeros; (2) os 14 acceptance criteria NAO estao numerados nem taggeados (medido em 30/08: zero `@spec:AC-5`) — passar pela `criar-specs` em modo Revisar, escrevendo as INVARIANTES do sprint ANTES dos criteria (regra-mae do AGENTS.md, nascida das 4 rodadas extras do sprint 4) e traduzindo o baseline `dashboard` da 5.2 (mesma forma que virou a Q4); (3) a lista de `gates` esta INCOMPLETA — faltam `acessibilidade` (a 5.2 e frontend) e `testar-sistema:discriminacao` (overlay de risco: o sprint toca dinheiro), a mesma falta que o evaluator apontou nos sprints 2 e 3."
     },
     {
       "id": 6,
@@ -2240,6 +2661,32 @@
       "por_que_e_pergunta_e_nao_achado": "Ninguém neste gate leu o contrato. A proposta comercial da e-Sec pode já trazer a cláusula; afirmar qualquer coisa sobre isso sem ler seria inventar. O achado é que **a SPEC não registra** — busca por `LGPD`, `operador`, `DPA` e `base legal` no JSON devolvia ZERO ocorrências — e por isso a próxima sessão não tem como saber.",
       "formato": "É o mesmo formato da `P13` da SPEC-ASSISTENTE-IA (nome de paciente indo a provedor de LLM), que bloqueia o GO-LIVE e não o merge. A diferença é que a P13 está vista e registrada; esta não estava em lugar nenhum.",
       "acao_sugerida": "Conferir com o Dudu junto do que já está na mesa dele, e registrar a resposta AQUI — inclusive se a resposta for 'o contrato já cobre'."
+    },
+    {
+      "id": "Q4",
+      "sprint": 4,
+      "bloqueante": false,
+      "status": "✅ RESPONDIDA em 28/08/2026",
+      "pergunta": "O criterion de baseline da 4.3 era uma linha só, sem número, com as seis propriedades do arquétipo `formulario` dentro. Explodir literalmente, traduzir para o que o painel é, ou manter sem tag como marcador?",
+      "resposta": "TRADUZIR E NUMERAR (dono, 28/08/2026). Viraram AC-4.3.1 a AC-4.3.5. Os dois itens sem objeto neste painel — validação inline por campo e máscaras — saem COM a razão escrita em `features[4.3].baseline_ui`; o dirty state entra traduzido como aviso ao sair com o lote em andamento.",
+      "impacto": "Sem isso, cinco propriedades de UI ficavam sem número e sem tag — e duas delas passariam por vacuidade se coladas do baseline canônico. Uma é o botão preso da B446, que a trava do `button.tsx` não segura quando o botão é `type=\"submit\"`.",
+      "afeta": [
+        "4.3"
+      ]
+    },
+    {
+      "id": "Q5",
+      "sprint": 4,
+      "bloqueante": false,
+      "status": "✅ RESPONDIDA em 28/08/2026",
+      "pergunta": "Qual o teto do rate limit de assinatura por médico (AC-4.2.9), e ele conta assinaturas ou requisições HTTP? O item 8 da 4.2 fala em assinaturas; o item 4 da 4.3 dimensiona por 4 artefatos × 3 chamadas = 12 requisições.",
+      "resposta": "20 ASSINATURAS POR 5 MINUTOS, POR MÉDICO, contando o ATO COBRADO e não a requisição HTTP (dono, 28/08/2026). Cabem 5 lotes cheios de 4 artefatos antes de travar, então a retentativa não dispara a própria trava.",
+      "ancoras_da_decisao": "A ação de abertura de sessão já usa `max: 6` numa janela de 5 min (`apps/web/lib/actions/signature.ts:280`) — a janela é reuso, não conceito novo. O PSC limita ~80 chamadas/min por CPF (R7, teto deles). A Q2 estima ~174 assinaturas/mês por médico, e o `SIGNATURE_MONTHLY_HARD_CAP` do desenvolvimento é 200/mês (D57).",
+      "impacto": "Destrava o AC-4.2.9, que dizia só 'rate limit por médico testado' — sem número o coder chutaria e o evaluator não teria como reprovar, a mesma forma que deixou o sprint 5 bloqueado pela Q2.",
+      "afeta": [
+        "4.2",
+        "4.3"
+      ]
     }
   ],
   "perguntas_ao_fornecedor": [

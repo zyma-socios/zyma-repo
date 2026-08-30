@@ -28,6 +28,7 @@ import {
 import { Label } from "@repo/ui/label";
 import { Textarea } from "@repo/ui/textarea";
 import { getDocumentUrl, issueDocument } from "@/lib/actions/documents";
+import { rotuloDeArtefato } from "@/lib/rotulo-de-artefato";
 
 export interface IssuedDocument {
   id: string;
@@ -267,10 +268,16 @@ export function DocumentsPanel({
         <ul className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
           {documents.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-xs text-text-2">{d.title}</span>
+              {/* 🔴 O MESMO rótulo do painel de assinatura, pela MESMA função:
+                  dois documentos do mesmo tipo e paciente têm `title` idêntico,
+                  e esta lista fica na mesma tela daquela. Consertar só um lado
+                  seria consertar a instância, não a classe. */}
+              <span className="min-w-0 truncate text-xs text-text-2">
+                {rotuloDeArtefato(d)}
+              </span>
               <button
                 type="button"
-                aria-label={`Baixar ${d.title}`}
+                aria-label={`Baixar ${rotuloDeArtefato(d)}`}
                 onClick={() => download(d.id)}
                 className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >

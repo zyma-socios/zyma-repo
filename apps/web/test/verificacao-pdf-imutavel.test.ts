@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SHA_DO_DUBLE, dublarRetomada } from "./helpers/dublar-retomada";
 
 /**
  * NENHUM CAMINHO ESCREVE NO PDF DEPOIS DE ASSINADO — invariante 6 do AGENTS.md,
@@ -98,12 +99,12 @@ async function assinar() {
   const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
   vi.doMock("@/lib/signature", () => ({
     ...real,
-    assinarPdf: async () => ({
-      signedPdf: new Uint8Array([37, 80, 68, 70]),
-      signatureId: "sig-1",
-      signedAt: new Date(),
-    }),
   }));
+  /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions chamam
+     `assinarComRetomada` (`@/lib/signature-attempt`), e não mais o `assinarPdf`
+     que foi REMOVIDO. Sem este dublê, o repositório REAL tenta falar com o
+     Prisma e o caso morre em `undefined.upsert` — explosão, não asserção. */
+  vi.doMock("@/lib/signature-attempt", dublarRetomada());
   vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
 
   const { signDocument } = await import("@/lib/actions/signature");
@@ -158,7 +159,12 @@ describe("assinar um documento", () => {
     vi.stubEnv("SIGNATURE_ADAPTER", "mock");
     const escritas: string[] = [];
     const gravado: Record<string, unknown>[] = [];
-    const CHAVE_PRONTUARIO = "documents/org_1/prontuario/entry_1.pdf";
+    /* ⚠️ A chave carrega o `contentHash` da entry desde o conserto do
+       N4-residual: é assim que "o PDF guardado ainda serve para este texto?"
+       deixou de ser suposição. Com uma chave de outra versão do texto, o ramo
+       sob teste aqui — o de REAPROVEITAR o PDF — não seria o exercitado; esse
+       outro caminho tem caso próprio no fim deste arquivo. */
+    const CHAVE_PRONTUARIO = "documents/org_1/prontuario/entry_1-abc.pdf";
 
     vi.doMock("@repo/db", () => ({
       withTenant: async (_t: string, fn: (tx: unknown) => unknown) =>
@@ -178,6 +184,24 @@ describe("assinar um documento", () => {
               gravado.push(data);
               return data;
             },
+            /*
+             * A trava da corrida da 4.2 toma e libera `signingStartedAt` por
+             * `updateMany` condicional. ⚠️ Ela NÃO entra em `gravado`: este
+             * caso afirma sobre o que a ASSINATURA escreve na entry, e somar a
+             * trava ali faria `gravado[0]` deixar de ser o update da
+             * assinatura. `count: 1` = a trava foi tomada.
+             *
+             * ☠️ MAS O POUSO TAMBÉM É `updateMany` desde o conserto do
+             * N4-residual (a gravação do `icpSignedAt` passou a ser condicional
+             * ao texto). Sem distinguir os dois, `gravado` ficaria VAZIO e a
+             * exigência *"o update não toca em `pdfKey`"* passaria por vácuo —
+             * um `for` sobre nada é verde. O que separa um do outro é o que se
+             * escreve: só o pouso grava `signedPdfKey`.
+             */
+            updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+              if ("signedPdfKey" in data) gravado.push(data);
+              return { count: 1 };
+            },
           },
           appointment: { findUnique: async () => ({ patientId: "pac_1" }) },
           prontuarioTemplate: { findUnique: async () => null },
@@ -186,6 +210,17 @@ describe("assinar um documento", () => {
         }),
       prisma: { user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) } },
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => ({
+        sourceSha256: SHA_DO_DUBLE,
+        retomada: false,
+      signedPdf: new Uint8Array([37, 80, 68, 70]),
+      signatureId: "sig-1",
+      signedAt: new Date(),
+    })));
     vi.doMock("@/lib/clinical-access", async () => {
       const real = await vi.importActual<typeof import("@/lib/clinical-access")>(
         "@/lib/clinical-access",
@@ -231,11 +266,6 @@ describe("assinar um documento", () => {
     const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
     vi.doMock("@/lib/signature", () => ({
       ...real,
-      assinarPdf: async () => ({
-        signedPdf: new Uint8Array([37, 80, 68, 70]),
-        signatureId: "sig-1",
-        signedAt: new Date(),
-      }),
     }));
     vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
 
@@ -245,6 +275,9 @@ describe("assinar um documento", () => {
     expect(res.ok, res.ok ? "" : res.error).toBe(true);
     expect(escritas).not.toContain(CHAVE_PRONTUARIO);
     expect(escritas.every((k) => k.startsWith("signed/"))).toBe(true);
+    /* ☠️ Âncora anti-vácuo: sem ela, um pouso que deixasse de ser observado
+       pelo dublê faria o `for` abaixo passar sobre lista vazia. */
+    expect(gravado.length, "o pouso da assinatura não foi observado").toBeGreaterThan(0);
     for (const d of gravado) expect(d).not.toHaveProperty("pdfKey");
   });
 
@@ -276,6 +309,17 @@ describe("assinar um documento", () => {
         }),
       prisma: { user: { findUnique: async () => ({ crm: "CRM/SP 1" }) } },
     }));
+    /* A orquestração dos 3 passos mudou de casa no sprint 4: as actions
+       chamam `assinarComRetomada` (`@/lib/signature-attempt`), e não mais
+       o `assinarPdf` que foi REMOVIDO. A lista de exports do módulo mora
+       no helper — sete cópias dela divergiriam no primeiro export novo. */
+    vi.doMock("@/lib/signature-attempt", dublarRetomada(async () => ({
+        sourceSha256: SHA_DO_DUBLE,
+        retomada: false,
+        signedPdf: new Uint8Array([37, 80, 68, 70]),
+        signatureId: "sig-1",
+        signedAt: new Date(),
+      })));
     vi.doMock("@/lib/app-context", () => ({
       requireAppContext: async () => ({
         tenantId: TENANT,

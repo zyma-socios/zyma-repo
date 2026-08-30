@@ -544,3 +544,29 @@ export const SignProntuarioSchema = z.object({
   entryId: z.string().min(1),
 });
 export type SignProntuarioInput = z.infer<typeof SignProntuarioSchema>;
+
+/**
+ * O alvo assinável, do jeito que a tela endereça um artefato da consulta.
+ *
+ * `PRONTUARIO` tem `id` de `ProntuarioEntry`; `DOCUMENT`, de `Document`. É o
+ * mesmo par `(targetKind, targetId)` da tabela `SignatureAttempt` — e ele é
+ * polimórfico de propósito, sem FK (ver o docblock do model).
+ */
+export const SignatureTargetSchema = z.object({
+  kind: z.enum(["DOCUMENT", "PRONTUARIO"]),
+  id: z.string().min(1),
+});
+export type SignatureTarget = z.infer<typeof SignatureTargetSchema>;
+
+/**
+ * O que a tela pergunta ao servidor no FIM do lote (feature 4.3).
+ *
+ * 🔴 O teto de 8 alvos não é decoração: uma consulta produz no máximo 4
+ * artefatos assináveis (prontuário + 3 tipos de documento), e o dobro disso já
+ * é folga. Sem teto, esta rota vira uma varredura de `SignatureAttempt` do
+ * tamanho que o cliente pedir.
+ */
+export const ResumoDoLoteSchema = z.object({
+  alvos: z.array(SignatureTargetSchema).min(1).max(8),
+});
+export type ResumoDoLoteInput = z.infer<typeof ResumoDoLoteSchema>;

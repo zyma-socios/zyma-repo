@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yfd3v.dev/dev-pack/spec.schema.json",
+  "title": "SPEC do dev-pack",
+  "description": "Contrato executável de um projeto. O lock está em `sprints[]` e em `gates_executados[]`, que é onde a entropia foi MEDIDA (153 nomes de campo distintos num projeto, 99 usados uma única vez). O nível de topo fica aberto de propósito: o pacote suporta tabela de pendência com prefixo local (`decisoes_pendentes_do_dono` e afins), e fechá-lo quebraria essa liberdade que é intencional.",
+
+  "type": "object",
+  "required": ["meta", "sprints"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["projeto"],
+      "properties": {
+        "projeto": {"type": "string"},
+        "slug": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "description": "Namespace das tags @spec: desta SPEC. Sem ele, `AC-1.1.2` colide com o `AC-1.1.2` de toda outra SPEC que tenha um sprint 1 — foi assim que dois criteria sem teste nenhum foram reportados VERDES (B13)."
+        },
+        "versao": {"type": "string"},
+        "status": {"type": "string"},
+        "atualizado_em": {"type": "string"},
+        "prd_ref": {"type": ["string", "null"]}
+      }
+    },
+    "sprints": {"type": "array", "items": {"$ref": "#/$defs/sprint"}}
+  },
+
+  "$defs": {
+
+    "sprint": {
+      "type": "object",
+      "required": ["id", "nome", "progress", "gates"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": ["integer", "string"]},
+        "nome": {"type": "string"},
+        "descricao": {"type": "string"},
+        "progress": {
+          "type": "string",
+          "enum": ["pending", "rascunho", "in_progress", "review", "done",
+                   "bloqueado", "standby", "archived"]
+        },
+        "risco": {"type": "string", "enum": ["baixo", "medio", "médio", "alto"]},
+        "pre_requisito": {"type": ["integer", "string", "array", "null"]},
+        "entregavel": {"type": "string"},
+        "input": {"type": ["string", "array", "object"]},
+        "coder_agent_id": {"type": "string"},
+        "evaluator": {"type": ["object", "string"]},
+        "evaluator_relatorio": {"type": "string"},
+        "release": {"type": "boolean"},
+        "fatiado": {
+          "type": "boolean",
+          "description": "Este sprint vai ser executado por MAIS DE UM agente em paralelo. Ligá-lo torna `contrato` obrigatório em toda feature: sem contrato acordado antes, dois agentes constroem duas metades que não se encontram, e isso só aparece no gate — o lugar mais caro do fluxo."
+        },
+        "user_stories_ref": {"type": "array", "items": {"type": "string"}},
+        "acceptance_criteria": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Critério de SPRINT é a exceção — a convenção é por feature. Existe para o sprint cujo entregável não se reparte em features."
+        },
+        "gates": {"type": "array", "items": {"type": "string"}},
+        "gates_razao": {
+          "type": ["object", "string"],
+          "description": "Por que cada gate está (ou não está) declarado neste sprint. Convenção nascida num projeto real e adotada aqui: é o que impede o gate de sumir da lista sem dono."
+        },
+        "gates_executados": {"type": "array", "items": {"$ref": "#/$defs/gate_executado"}},
+        "features": {"type": "array", "items": {"$ref": "#/$defs/feature"}},
+        "notas": {
+          "type": "object",
+          "description": "Escape hatch SANCIONADO para prosa específica do projeto (escopo, origem, armadilhas, o que já existe). Existe porque a alternativa medida foi pior: 153 nomes de campo distintos num projeto, 99 deles usados uma única vez. Nota é nota; campo de contrato é o que alguma ferramenta LÊ."
+        }
+      }
+    },
+
+    "gate_executado": {
+      "type": "object",
+      "required": ["gate", "quando", "resultado", "evidencia", "contra"],
+      "additionalProperties": false,
+      "properties": {
+        "gate": {"type": "string"},
+        "quando": {"type": "string"},
+        "resultado": {
+          "type": "string",
+          "pattern": "(?i)^(verde|ok|passou|aprovou|aprovado|passa|vermelho|falhou|reprovou|reprova|🟢|🔴|🟡)",
+          "description": "Começa pelo veredito, e só depois o detalhe. A convenção de emoji (🟢/🔴) veio de um projeto real e é aceita — o que não se aceita é o campo ABRIR com a narrativa, porque aí nenhuma ferramenta sabe se passou."
+        },
+        "evidencia": {"type": "string"},
+        "contra": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$",
+          "description": "O commit que este gate MEDIU, de `git rev-parse HEAD`. Três gates da mesma leva já reprovaram uma árvore que não era mais o HEAD — dois deles pelo defeito que o commit seguinte tinha consertado. Preenchido pela skill de gate, nunca à mão."
+        },
+        "rodada": {"type": ["integer", "string"]},
+        "resumo": {"type": "string"},
+        "achados_abertos": {"type": "array"}
+      }
+    },
+
+    "feature": {
+      "type": "object",
+      "required": ["id", "categoria", "descricao", "acceptance_criteria"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "categoria": {"type": "string"},
+        "descricao": {"type": "string"},
+        "modulo": {"type": "string"},
+        "tipo_ui": {"type": "string"},
+        "page_structure": {"type": "object"},
+        "superficie_de_teste": {"type": "string"},
+        "caso_positivo": {"type": "array"},
+        "casos_alternativos": {"type": "array"},
+        "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
+        "arquivos": {"type": "array", "items": {"type": "string"}},
+        "depende_de": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "IDs de features que precisam existir antes desta. Opcional na criação; OBRIGATÓRIO quando o sprint for fatiado entre agentes paralelos."
+        },
+        "contrato": {
+          "type": "string",
+          "description": "A costura entre esta feature e as que dependem dela — assinatura, shape, nome de rota — acordada ANTES de qualquer lado construir. Vale mais que o `depende_de`: sem ela, dois agentes constroem duas metades que não se encontram, e isso só aparece no gate, que é o lugar mais caro do fluxo."
+        }
+      }
+    }
+  }
+}

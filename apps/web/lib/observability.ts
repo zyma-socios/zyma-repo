@@ -175,4 +175,13 @@ export const log = {
    * inclusive a cadeia de `cause`, que vira texto de classes em vez de objeto.
    */
   assistant: createLogger("assistant"),
+  /**
+   * Assinatura ICP-Brasil (`SPEC-ICP-CERTILLION`).
+   *
+   * ⚠️ NUNCA recebe o corpo do documento, o nome do paciente nem o protocolo de
+   * verificação — só ids opacos, o PSC e o código de erro. O corpo do erro do
+   * FORNECEDOR também não passa por aqui: o adapter o loga por dentro, com
+   * envelope reduzido, e não o entrega a quem chama (B373/B374).
+   */
+  assinatura: createLogger("assinatura"),
 };

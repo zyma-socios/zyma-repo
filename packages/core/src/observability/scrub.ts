@@ -97,6 +97,48 @@ export const SAFE_CONTEXT_KEYS = new Set([
    */
   "passos",
   "incompleta",
+  /**
+   * A ASSINATURA ICP-BRASIL — as quatro chaves do log de reconciliação
+   * (achado N1 do gate `verificar-seguranca:full`, sprint 4 da
+   * `SPEC-ICP-CERTILLION`; decisão do dono em 29/08/2026).
+   *
+   * ☠️ POR QUE ELAS PRECISAM SAIR COM VALOR: quando a Certillion cobra e
+   * nenhuma das duas escritas do `transactionId` consegue gravá-lo
+   * (`SignatureProofLostError`), o log do servidor é **o único fio para
+   * reconciliar contra a fatura** — está escrito assim no docblock da própria
+   * exceção. Saindo `[removido]`, a linha existe e não responde a própria
+   * pergunta: sabe-se que houve cobrança perdida e não QUAL. É a mesma classe
+   * do `stripeSubId` logo acima, com dinheiro irreversível do outro lado (não
+   * há sandbox na Certillion, R2; o PDF assinado não se reescreve, invariante
+   * 6, nem se apaga, invariante 4).
+   *
+   * Por que cada uma é segura, uma a uma:
+   *
+   *   `transactionId` — identificador OPACO devolvido pelo provedor. Não é
+   *     nosso, não deriva de pessoa nenhuma e não significa nada fora da conta
+   *     da Certillion. Mesma natureza de `sub_…`/`cus_…` do Stripe.
+   *   `tentativaId`   — o `id` (cuid) da linha de `SignatureAttempt`. Opaco,
+   *     como `entryId` e `documentId`, que já estão aqui.
+   *   `targetKind`    — a palavra `DOCUMENT` ou `PRONTUARIO`. Enum fechado de
+   *     duas palavras fixas; não carrega valor de campo nenhum.
+   *   `targetId`      — o id do alvo, que é o `entryId` ou o `documentId` —
+   *     os dois JÁ nesta lista, com o mesmo valor, sob outro nome. Barrá-lo
+   *     aqui não protegeria nada que os irmãos não entreguem.
+   *
+   * ⛔ O que continua fora, e de propósito: nome de paciente, `content`,
+   * `contentHash` do prontuário, `sourceSha256`, credencial e o corpo do erro
+   * do provedor (regra permanente do `AGENTS.md`, B373/B441).
+   *
+   * ⚠️ FURO DECLARADO: allowlist não é passe livre — o valor ainda passa por
+   * `scrubText`. Um `transactionId` que por acaso tenha a forma de 26
+   * caracteres do alfabeto Crockford sairia como `[protocolo]`. Não observei
+   * essa forma (o mock emite `mock-tx-<uuid>` e a do fornecedor não foi
+   * medida); fica registrado em vez de suposto.
+   */
+  "transactionId",
+  "tentativaId",
+  "targetKind",
+  "targetId",
   "requestId",
   "traceId",
   // Metadado operacional.

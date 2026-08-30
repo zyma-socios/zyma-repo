@@ -186,6 +186,12 @@ export default async function RevisaoPage({
       id: d.id,
       kind: d.kind,
       title: d.title,
+      /* 🔴 A hora de emissão desempata dois artefatos do mesmo tipo e do mesmo
+         paciente na lista de assinatura — o `title` deles é idêntico, e marcar
+         a caixa errada custa uma assinatura ICP-Brasil real. Este `.map`
+         DESCARTAVA o campo, enquanto o vizinho (linha ~253) já o passava ao
+         `documents-panel`, que o recebia sem usar. */
+      createdAtISO: d.createdAt.toISOString(),
       status: d.signatureStatus,
       signedAtISO: d.signedAt?.toISOString() ?? null,
     }));
@@ -237,7 +243,11 @@ export default async function RevisaoPage({
                 signedAt: entry.signedAt.toISOString(),
                 icpSignedAt: entry.icpSignedAt?.toISOString() ?? null,
                 contentHash: entry.contentHash,
-                content: (entry.content?.content ?? {}) as unknown as StructuredProntuario,
+                /* Era `entry.content?.content` — a COMPENSAÇÃO do embrulho duplo
+                   que o N5 mediu. Esta tela lia certo e o PDF assinado lia
+                   errado, pela mesma fronteira; hoje a fronteira entrega o
+                   prontuário e ninguém compensa nada. */
+                content: entry.content ?? {},
               }
             : null
         }

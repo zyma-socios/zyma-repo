@@ -609,7 +609,14 @@ describe("sessão que morre no meio da lista de documentos", () => {
         sessionId="enc_1"
         entry={null}
         documents={[
-          { id: "d1", kind: "RECEITA", title: "Receita", status: "NAO_ASSINADO", signedAtISO: null },
+          {
+            id: "d1",
+            kind: "RECEITA",
+            title: "Receita",
+            createdAtISO: "2026-08-29T17:42:00.000Z",
+            status: "NAO_ASSINADO",
+            signedAtISO: null,
+          },
         ]}
         connected
         provider="BIRDID"
@@ -619,7 +626,20 @@ describe("sessão que morre no meio da lista de documentos", () => {
         modoTeste={false}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^assinar$/i }));
+    /* ⚠️ O nome acessível do botão de assinar um DOCUMENTO deixou de ser só
+       "Assinar": desde 29/08/2026 ele carrega o rótulo do artefato, porque
+       três botões com a mesma palavra na mesma lista são indistinguíveis por
+       voz e cada um é uma assinatura cobrada. O que este helper quer é o botão
+       do documento — não o do prontuário nem o do lote. */
+    const [botao] = screen
+      .getAllByRole("button", { name: /^assinar /i })
+      .filter(
+        (b) =>
+          !/prontuário|selecionados/i.test(
+            b.getAttribute("aria-label") ?? b.textContent ?? "",
+          ),
+      );
+    fireEvent.click(botao!);
     return refreshes;
   }
 

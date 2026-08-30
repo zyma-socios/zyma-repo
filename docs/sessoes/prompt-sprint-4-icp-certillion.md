@@ -7,7 +7,24 @@
 
 ---
 
-## 🔴 PRÉ-CONDIÇÃO — NÃO COMECE SEM RESOLVER ISTO
+## ✅ PRÉ-CONDIÇÃO — RESOLVIDA em 28/08/2026, ANTES da primeira linha de código
+
+**Os 24 criteria em prosa viraram 28 numerados e taggeados** `@spec:AC-4.x.y` —
+6 na 4.1, 9 na 4.2, 13 na 4.3 —, pela `criar-specs` em **modo Revisar**. O
+`spec_audit` saiu de 53 para **81 criteria com tag**, `0 erros`, e a 4.3 deixou
+de constar no aviso de `page_structure`. Entraram junto:
+
+- a **superfície de teste** nomeada por feature (onde cada criterion observa);
+- o **baseline de UI da 4.3 traduzido**, não colado — ver a `Q4`;
+- o **teto do rate limit** do `AC-4.2.9`, que não existia — ver a `Q5`:
+  **20 assinaturas por 5 min, por médico, contando o ato cobrado**;
+- `Q4` e `Q5` gravadas em `decisoes_pendentes_do_dono`.
+
+⛔ **Não reabrir, não renumerar.** O que a numeração destrava: teste pode carregar
+a tag, o `check-spec-tags` tem o que conferir, e o `evaluator` consegue reprovar
+**por criterion** em vez de por tudo-ou-nada.
+
+<details><summary>O texto original da pré-condição, mantido porque explica por que ela existia</summary>
 
 **Os 24 acceptance criteria deste sprint NÃO estão numerados nem taggeados.**
 Medido em 28/08: `@spec:` aparece **zero** vezes nos criteria do sprint 4
@@ -31,6 +48,17 @@ executáveis como estão. ⚠️ **Isso é trabalho do `product-manager`, não d
 no sprint 3 uma linha equivalente virou o **`AC-3.2.6`, que o evaluator diagnosticou
 como MAL POSTO** por pendurar critério de UI numa feature que não é tela. Não
 repita a forma.
+
+</details>
+
+⚠️ **O que a revisão achou e este aviso não previa**: o defeito do `AC-3.2.6` era
+critério de UI numa feature que **não é tela**. A 4.3 **é** tela, então aquele
+defeito exato não se repetia — mas o **irmão** dele, sim: o `tipo_ui: formulario`
+importou o baseline de *create/edit* para um painel de seleção+ação, onde **dois
+dos seis itens não têm objeto** (não há campo para validar, não há preenchimento
+a perder). Colados literalmente, virariam criteria que passam por **vacuidade** —
+a classe da **B432/D68**, em que seis gates conferiram se a frase EXISTIA e nenhum
+se ela era VERDADEIRA.
 
 ---
 
