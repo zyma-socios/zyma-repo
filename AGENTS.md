@@ -128,13 +128,17 @@ projeto inteiro contra as 12 normas hoje.
   pela D78** (certificado EM VOO desde 28/08, sem resposta) · **AC-4.1.1
   parcial** (rollback com zero execuções em qualquer bancada — sem Postgres
   local e o CI novo sem runs; fecha na primeira execução real do job).
-- ✅ **AS TRÊS FEATURES ESTÃO IMPLEMENTADAS**, em **44 commits locais** na branch
-  `feat/icp-s4-assinar-de-verdade` (HEAD `a9f0e17` + consolidação), **nada
-  empurrado**: `SignatureAttempt` com RLS (4.1) · as actions orquestrando os 3
+- ✅ **MERGEADO EM `dev` E A BRANCH DELETADA em 30/08**: merge `367690f`
+  (`--no-ff`, 56 commits), `feat/icp-s4-assinar-de-verdade` removida. ⛔ **`dev`
+  está 57 commits À FRENTE de `origin/dev` — NADA foi empurrado**: autorização
+  de push é por vez, não permanente, e a de 28/08 valeu para o sprint 3. As três
+  features: `SignatureAttempt` com RLS (4.1) · as actions orquestrando os 3
   passos com a trava da corrida (4.2) · o lote de assinaturas no painel (4.3).
-  Medido contra o HEAD final: `lint` 0 · `check-types` 0 · `test` 0 (web **2184
-  passando, 1 skipped**, 141 arquivos) · `build` 0. ⚠️ **Autorização de push é
-  por vez, não permanente** — a de 28/08 valeu para o sprint 3.
+  Medido contra o HEAD final da branch: `lint` 0 · `check-types` 0 · `test` 0
+  (web **2184 passando, 1 skipped**, 141 arquivos) · `build` 0 — e re-conferido
+  `lint`/`check-types` em `dev` pós-merge (árvore idêntica, FULL TURBO). O
+  prompt do sprint 5 foi junto, com as três pré-condições que se DISCUTEM com o
+  dono antes de executar.
 - ✅ **SEIS GATES, 26 RODADAS REGISTRADAS, TODAS COM O COMMIT MEDIDO** em
   `sprints[3].gates_executados`; os relatórios, em `docs/gates/icp-certillion-4-*`
   (20 arquivos). O arco do `falhas` conta a história do sprint: **5 reprovações,
