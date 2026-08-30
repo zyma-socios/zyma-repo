@@ -2425,6 +2425,70 @@ describe("duas assinaturas pagas distintas nunca escrevem na mesma chave", () =>
     expect(b.mundo.objetos.get(b.mundo.entry.signedPdfKey!)).not.toEqual(bytesDaOrfa);
   });
 
+  /**
+   * ☠️ A LINHA ATESTADA QUE NINGUÉM PAGOU — o N7-c, que sobreviveu a DUAS
+   * campanhas de mutação como "declarado" até a r6 provar que a razão
+   * estrutural era falsa.
+   *
+   * A premissa dizia: *"pelo caminho do produto, a linha dos bytes atestados é
+   * sempre também a mais recente"* — e esquecia que **a cobrança não anda junto
+   * do render**: o `pdfKey` persiste ANTES de `assinarComRetomada`. Execução
+   * que morre entre os dois (a Certillion fora do ar no `requestSignature`)
+   * deixa a linha dos bytes atestados aberta e NÃO PAGA. A busca larga então
+   * nomearia a transação de OUTRO episódio, onde a exata devolve `null`
+   * honesto.
+   *
+   * A PROPRIEDADE (a mesma do `signatureId`, agora sobre o domínio inteiro):
+   * **sem linha PAGA correspondente aos bytes atestados, identificador NENHUM
+   * se afirma.** É a família da B432/D68 — a trilha existe para reconstruir o
+   * episódio, e nomear a transação do vizinho é pior que campo nulo.
+   *
+   * ⚠️ O cenário só usa falhas de infra REAIS (rede no download, provedor
+   * antes da cobrança) — sem relógio forjado, sem estado inalcançável.
+   */
+  it("🔴 linha atestada NÃO PAGA: a busca exata devolve nulo, nunca o episódio vizinho @spec:AC-4.2.3", async () => {
+    const b = await bancada({
+      aoBaixar: (n) => {
+        if (n === 1) throw new Error("a rede caiu no download");
+      },
+      aoAssinar: (n) => {
+        if (n === 2) throw new Error("a Certillion caiu antes de cobrar");
+      },
+    });
+
+    /* ex.1 — T1 é PAGO (tx-1) e morre no download. */
+    const r1 = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r1.ok).toBe(false);
+    const pagas = [...b.mundo.tentativas.values()].filter((t) => t.transactionId != null);
+    expect(pagas.length, "âncora: T1 não foi pago").toBe(1);
+    expect(pagas[0]!.transactionId).toBe("tx-1");
+
+    /* ex.2 — o texto vira T2; o provedor cai DEPOIS do render e ANTES da cobrança. */
+    b.mundo.entry.contentHash = "hash-T2";
+    b.mundo.entry.content = { queixaPrincipal: "texto T2" };
+    const r2 = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(r2.ok).toBe(false);
+    const chaveDeT2 = b.mundo.entry.pdfKey;
+    expect(chaveDeT2, "âncora: o pdfKey não andou para T2").toContain("hash-T2");
+    const linhaDeT2 = [...b.mundo.tentativas.values()].find((t) => t.transactionId == null);
+    expect(linhaDeT2, "âncora: a linha de T2 não abriu — o cenário não montou").toBeDefined();
+    const shaDeT2 = linhaDeT2!.sourceSha256;
+
+    /* ex.3 — o texto vira T3; o órfão narra os bytes de T2 (que NINGUÉM pagou). */
+    b.mundo.entry.contentHash = "hash-T3";
+    b.mundo.entry.content = { queixaPrincipal: "texto T3" };
+    await b.acoes.signProntuario({ entryId: ENTRY });
+
+    const orfas = b.mundo.audits.filter((a) => a.action === "prontuario.signature_orphaned");
+    expect(orfas.length, "âncora: o registro de ex.3 não aconteceu").toBeGreaterThanOrEqual(2);
+    const ultima = orfas[orfas.length - 1]!.metadata;
+    expect(ultima.pdfKey, "âncora: o registro não é sobre os bytes de T2").toBe(chaveDeT2);
+    expect(ultima.sourceSha256, "âncora: o SHA do registro não é o de T2").toBe(shaDeT2);
+    /* A PROPRIEDADE: sem linha PAGA para estes bytes, identificador NENHUM. */
+    expect(ultima.signatureId, "a trilha nomeou a transação de OUTRO episódio").toBeNull();
+    expect(ultima.tentativaId).toBeNull();
+  });
+
   it("🔴 o MESMO texto assinado por transações diferentes nunca compartilha endereço", async () => {
     /*
      * ☠️ A METADE QUE O CASO ACIMA NÃO ALCANÇA, e ela é a razão do conserto.
