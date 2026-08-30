@@ -209,6 +209,38 @@ projeto inteiro contra as 12 normas hoje.
   não tem criterion numerado nem gate derivado. **O sprint 5** (cota e franquia)
   continua **BLOQUEADO pela Q2** — o dono não deu os tetos por plano.
 - **Não repetir** (a história de cada uma está no ID citado):
+  - ☠️ **O ACCEPTANCE CRITERION ENUNCIA A PROPRIEDADE QUE TEM DE SER VERDADE,
+    NUNCA O MECANISMO QUE A PRODUZ.** É a regra MÃE das duas de baixo: elas
+    falam da trava, esta fala do alvo que a trava mira. Criterion que descreve
+    **como** o código faz vira uma lista de mecanismos, e cada conserto satisfaz
+    o mecanismo descrito deixando a propriedade descoberta **por outro caminho**
+    — então o gate reprova de novo, por um defeito diferente, indefinidamente.
+    **Lastro de reincidência: QUATRO rodadas do `testar-sistema:falhas` no
+    sprint 4 da `SPEC-ICP-CERTILLION`, nenhuma reprovando pelo mesmo motivo**, e
+    cada conserto verificado pelo próprio gate que o cobrou: F1–F4 → **N2** (as
+    duas travas discordando por 8 min) → **N4** (o destrave decidindo pela
+    CLASSE DO ERRO) → **resíduo do N4 + P10** (dois relógios para a mesma
+    pergunta, um sem teto). Os `AC-4.2.*` cobravam *"`editEntryWithinWindow`
+    recusa"*, *"expira por `SIGNATURE_TIMEOUT_MS`"*, *"assinatura que falha
+    destrava a entry"* — **três mecanismos**. Em lugar nenhum estava escrito o
+    que tinha de ser VERDADE: *uma assinatura paga nunca atesta um texto que
+    mudou depois dela*. ☠️ **E o `AC-4.2.3` chegou a ENUNCIAR O PRÓPRIO
+    DEFEITO** (*"destrava a entry em TODA classe de falha"*), com o "TODA classe"
+    acrescentado na numeração de 29/08 — foi a regra do DOMÍNIO aplicada a uma
+    propriedade errada, e **fortalecer o domínio da propriedade errada é pior
+    que não varrer nada**, porque o criterion passa a PARECER rigoroso e seis
+    rodadas de gate o leem sem questionar (B452). ⚠️ **O sintoma é o criterion
+    citar função, arquivo, constante ou passo**: se ele nomeia `X` recusa, `Y`
+    expira, `Z` é gravado, ele descreve a implementação de hoje — e o conserto
+    de amanhã vai satisfazê-lo continuando errado. O mesmo vale no eixo visual:
+    o `conserta-design-ruim` reprovou **DUAS vezes pelo MESMO defeito** porque a
+    trava afirmava que *as strings diferem* quando a régua era *o médico
+    distingue na tela*, e o `truncate` comia a diferença (B459). **A pergunta
+    que separa**: *se eu trocar a implementação inteira por outra, este
+    criterion continua cobrando a coisa certa?* Se a resposta depende de o
+    código continuar parecido, é mecanismo. ✅ **E o teste barato**: escreva o
+    criterion como uma frase que um médico entenderia sobre o produto, sem
+    nomear nada do código — se não der, você ainda não sabe o que está cobrando.
   - ☠️ **TRAVA ESCRITA EM RESPOSTA A UM ACHADO PROVA A PROPRIEDADE, NUNCA A
     FORMA DO CONSERTO.** Consertado um defeito, o instinto é travar o formato do
     conserto — e o formato é justamente o que o próximo defeito contorna.
