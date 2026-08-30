@@ -27,6 +27,7 @@ import {
   SignatureDeadlineError,
   assinarComRetomada,
   repositorioDeTentativas,
+  sha256Hex,
   type AlvoDeAssinatura,
 } from "@/lib/signature-attempt";
 import { captureIssue, log } from "@/lib/observability";
@@ -251,6 +252,61 @@ async function fetchObjectBytes(storage: StoragePort, key: string): Promise<Uint
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Falha ao baixar o PDF (HTTP ${res.status}).`);
   return new Uint8Array(await res.arrayBuffer());
+}
+
+/* ── As chaves dos artefatos do prontuário ────────────────────────────── */
+
+/**
+ * A chave do PDF DE ORIGEM — endereçada pelo TEXTO.
+ *
+ * O porquê longo (por que não `<entryId>.pdf`) está no ponto de uso, junto do
+ * reaproveitamento. Aqui mora só o FORMATO, e ele mora num lugar só porque tem
+ * um inverso logo abaixo: quem muda o formato tem de mudar os dois, e a trava
+ * de ida-e-volta reprova quem mudar um só.
+ */
+function chaveDoPdfDoProntuario(
+  tenantId: string,
+  entryId: string,
+  hashDoTexto: string,
+): string {
+  return `documents/${tenantId}/prontuario/${entryId}-${hashDoTexto}.pdf`;
+}
+
+/**
+ * O INVERSO EXATO da chave acima — de volta ao hash do texto que aquele PDF
+ * desenha. `null` quando a chave não é deste formato.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ISTO PRECISA EXISTIR (achado N7 / B474)
+ *
+ * Quando o médico corrige o texto depois de uma assinatura paga, a trilha do
+ * órfão precisa dizer QUAL texto aquela assinatura atesta — e esse hash não
+ * está mais em lugar nenhum do banco: a entry já guarda o texto novo, e a linha
+ * de `SignatureAttempt` guarda o SHA dos BYTES do PDF, não o `contentHash` do
+ * texto. O único lugar onde ele sobreviveu é a chave da execução anterior.
+ *
+ * ⚠️ O QUE ISSO CUSTA, declarado: a trilha passa a depender do FORMATO da
+ * chave. É o preço, e a alternativa era pior — gravar `hashDoTexto` na linha de
+ * tentativa exigiria uma terceira migration num sprint que já tem duas fora de
+ * produção, e não alcançaria nenhuma linha já escrita. O custo está contido
+ * porque construção e leitura são um PAR: um formato novo quebra a ida-e-volta
+ * antes de quebrar a trilha.
+ *
+ * ⚠️ Chave em formato ANTIGO (`…/<entryId>.pdf`, anterior ao conserto do
+ * N4-residual) devolve `null` — e `null` na trilha é honesto: significa *"não
+ * dá para saber qual texto"*, que é a verdade. Adivinhar seria a B474.
+ */
+function hashDoTextoNaChaveDoPdf(
+  chave: string,
+  tenantId: string,
+  entryId: string,
+): string | null {
+  const prefixo = `documents/${tenantId}/prontuario/${entryId}-`;
+  const sufixo = ".pdf";
+  if (!chave.startsWith(prefixo) || !chave.endsWith(sufixo)) return null;
+  const hash = chave.slice(prefixo.length, chave.length - sufixo.length);
+  /* Vazio não é hash, e `/` significaria que a chave tem outra estrutura. */
+  return hash.length > 0 && !hash.includes("/") ? hash : null;
 }
 
 /**
@@ -918,7 +974,9 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * carimbo alheio (conserto do F3). A entry continua recusando edição pelo
      * carimbo que já estava lá.
      */
-    const podeApenasRetomar = await repositorio.temAssinaturaPagaPendente(alvo);
+    const podeApenasRetomar =
+      (await repositorio.assinaturaPagaPendente(alvo, { escopo: "qualquer-conteudo" })) !==
+      null;
     if (!podeApenasRetomar) {
       return {
         ok: false,
@@ -1010,30 +1068,156 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
    * O que a linha guarda, e por que cada campo:
    *   • `textoAtestado` × `textoAgora` — os dois lados da divergência, que é o
    *     motivo da recusa e a única forma de reconstruir o episódio;
-   *   • `pdfKey`/`signedPdfKey` — as chaves são endereçadas pelo hash do texto,
-   *     então o artefato pago continua no storage, íntegro e sem risco de ser
-   *     sobrescrito pela assinatura da versão seguinte;
+   *   • `signatureId`/`tentativaId`/`sourceSha256` — QUAL assinatura paga é
+   *     esta, para reconciliar contra a fatura do provedor;
+   *   • `pdfKey`/`signedPdfKey` — onde estão os bytes atestados e, quando ela
+   *     chegou a existir, os bytes assinados;
    *   • `motivo` — distingue as duas origens, que têm consequências diferentes.
    *
-   * ⚠️ A PERGUNTA VEM PRIMEIRO. Sem `temAssinaturaPagaPendente`, este registro
+   * ═════════════════════════════════════════════════════════════════════════
+   * ☠️ O QUE ESTAVA ERRADO AQUI, E POR QUE ERA PIOR QUE O SILÊNCIO (B474/N7)
+   *
+   * `textoAtestado` era `hashDoTexto` nas DUAS origens. Na
+   * `texto_mudou_antes_de_pousar` isso é verdade — foi esta execução que
+   * assinou, e ela assinou o texto que estava aqui. Na
+   * `texto_mudou_antes_de_assinar`, que o código chama de *"o caminho MAIS
+   * COMUM do órfão"*, é falso: quem pagou foi uma execução ANTERIOR, sobre o
+   * texto ANTERIOR. Os dois lados da divergência saíam com o mesmo valor
+   * (medido: `62eb1d41…` nos dois), e nenhum era o texto que a assinatura paga
+   * cobre (`300e40c2…`). Uma trilha que responde errado é pior que uma trilha
+   * ausente, porque parece resposta e ninguém volta a perguntar.
+   *
+   * ⛔ A PROPRIEDADE, e ela não fala de campo nenhum: *o `textoAtestado` é o
+   * hash do texto que a assinatura PAGA realmente cobre, e os dois lados da
+   * divergência são necessariamente diferentes*. Se saírem iguais, não houve
+   * divergência — e a linha não é escrita, porque um registro que se contradiz
+   * é a mesma doença com outra cara.
+   *
+   * ⚠️ A PERGUNTA VEM PRIMEIRO. Sem `assinaturaPagaPendente`, este registro
    * viraria ruído: reimprimir um PDF porque o texto mudou é rotina, e só é
    * órfão quando alguém pagou por aquela versão. Órfão de mentira na trilha
    * gasta a atenção que o órfão de verdade vai precisar.
    */
-  const registrarAssinaturaOrfa = async (
-    motivo: "texto_mudou_antes_de_assinar" | "texto_mudou_antes_de_pousar",
-    extra: Record<string, string | null> = {},
-  ): Promise<void> => {
+  type OrigemDoOrfao =
+    | {
+        /* A execução ANTERIOR pagou e morreu; esta vai reimprimir o texto novo.
+           Nada aqui é de primeira mão — tudo é reconstruído. */
+        motivo: "texto_mudou_antes_de_assinar";
+        /* A chave do PDF daquela execução: o único lugar onde o hash do texto
+           que ela atesta ainda existe, e onde estão os bytes que foram pagos. */
+        pdfKeyAtestado: string;
+      }
+    | {
+        /* Foi ESTA execução que assinou: sabemos tudo de primeira mão, e é o
+           contraste que provou que a origem de cima era defeito, não desenho. */
+        motivo: "texto_mudou_antes_de_pousar";
+        textoAtestado: string;
+        sourceSha256: string;
+        signatureId: string;
+        signedPdfKey: string;
+      };
+
+  /**
+   * O que a assinatura da execução ANTERIOR atesta — reconstruído, e cada peça
+   * com a sua fonte declarada.
+   */
+  const reconstruirOAtestado = async (pdfKeyAtestado: string) => {
+    /* O hash do TEXTO sai da chave. Ver `hashDoTextoNaChaveDoPdf` para o que
+       isso custa e por que a alternativa era pior. */
+    const textoAtestado = hashDoTextoNaChaveDoPdf(pdfKeyAtestado, ctx.tenantId, entry.id);
+    /*
+     * 🔴 E o SHA dos BYTES sai dos próprios bytes — é ele que diz QUAL das
+     * linhas pagas é esta, porque o unique da 4.1 é `(tenant, kind, targetId,
+     * sourceSha256)`. Adivinhar pela linha "mais recente" nomearia o
+     * `transactionId` de outro episódio, que é a B474 de novo por outro
+     * caminho.
+     *
+     * ⚠️ Uma ida ao storage num caminho RARO e de erro. Se ela falhar, o que se
+     * perde é o identificador — não a linha: os dois hashes, que são o coração
+     * do registro, não dependem dela.
+     */
+    let sourceSha256: string | null = null;
     try {
-      if (!(await repositorio.temAssinaturaPagaPendente(alvo))) return;
+      sourceSha256 = sha256Hex(await fetchObjectBytes(buildStorage(), pdfKeyAtestado));
+    } catch {
+      /* Sem os bytes não dá para dizer qual transação pagou por eles. Fica
+         `null`, que é a verdade — nunca um palpite. */
+    }
+    return { textoAtestado, sourceSha256, pdfKey: pdfKeyAtestado, signedPdfKey: null };
+  };
+
+  const registrarAssinaturaOrfa = async (origem: OrigemDoOrfao): Promise<void> => {
+    try {
+      if (
+        (await repositorio.assinaturaPagaPendente(alvo, {
+          escopo: "qualquer-conteudo",
+        })) === null
+      ) {
+        return;
+      }
+      const atestado =
+        origem.motivo === "texto_mudou_antes_de_pousar"
+          ? {
+              textoAtestado: origem.textoAtestado,
+              sourceSha256: origem.sourceSha256,
+              pdfKey: entry.pdfKey,
+              signedPdfKey: origem.signedPdfKey,
+            }
+          : await reconstruirOAtestado(origem.pdfKeyAtestado);
+
       /* ⛔ Pelo leitor do `clinical-access`, nunca por um `findFirst` novo — o
          guard do build reprova (invariante 3), e ele está certo: uma segunda
          porta para o mesmo dado é como a classe do B37 nasce. `contentHash` é
          METADADO, então `CLINICAL_ACCESS_METADATA_ONLY` basta e não pede papel
          nenhum para escrever a trilha. */
-      const textoAgora = await withTenant(ctx.tenantId, (tx) =>
-        readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, { id: entry.id }),
-      );
+      const textoAgora =
+        (
+          await withTenant(ctx.tenantId, (tx) =>
+            readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, { id: entry.id }),
+          )
+        )?.contentHash ?? null;
+
+      if (atestado.textoAtestado !== null && atestado.textoAtestado === textoAgora) {
+        /*
+         * 🔴 OS DOIS LADOS SAÍRAM IGUAIS — então não houve divergência, e uma
+         * linha dizendo "o texto mudou" com dois hashes idênticos seria a B474
+         * escrita de novo. Não se escreve; o episódio vira log.
+         *
+         * ⚠️ E a assinatura paga NÃO se perde por isso: quem prova a cobrança é
+         * a linha de `SignatureAttempt`, com o `transactionId`. Esta linha é a
+         * NARRATIVA do episódio, não o registro financeiro dele.
+         */
+        log.assinatura.error("órfão sem divergência: os dois hashes são o mesmo", undefined, {
+          entryId: entry.id,
+          motivo: origem.motivo,
+        });
+        return;
+      }
+
+      /*
+       * QUAL assinatura paga é esta — pela âncora dos BYTES, nunca pela ordem.
+       *
+       * ⚠️ DECLARADO, para ninguém "simplificar" isto achando que é o mesmo:
+       * nenhum caso de teste distingue esta busca exata de uma busca larga
+       * ("a paga mais recente deste artefato"), e a razão é estrutural — pelo
+       * caminho do produto, a linha que cobre os bytes atestados é sempre
+       * também a mais recentemente tocada, porque `entry.pdfKey` e o `abrir` da
+       * tentativa andam juntos. As duas concordam em todo cenário alcançável
+       * hoje, e por isso mutar uma na outra sobrevive à suíte.
+       *
+       * ⛔ A busca larga fica errada no dia em que essa coincidência quebrar, e
+       * o custo é a B474 de novo: nomear na trilha o `transactionId` de OUTRO
+       * episódio. O que ESTÁ guardado por caso é o irmão desta propriedade, que
+       * é o que importa — *sem os bytes, nenhum identificador é inventado*.
+       */
+      const paga =
+        atestado.sourceSha256 === null
+          ? null
+          : await repositorio.assinaturaPagaPendente(alvo, {
+              escopo: "estes-bytes",
+              sourceSha256: atestado.sourceSha256,
+            });
+
       await withTenant(ctx.tenantId, (tx) =>
         tx.auditLog.create({
           data: {
@@ -1042,19 +1226,28 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
             action: "prontuario.signature_orphaned",
             metadata: {
               entryId: entry.id,
-              motivo,
+              motivo: origem.motivo,
               provider: session.provider,
-              textoAtestado: hashDoTexto,
-              textoAgora: textoAgora?.contentHash ?? null,
-              pdfKey: entry.pdfKey,
-              ...extra,
+              textoAtestado: atestado.textoAtestado,
+              textoAgora,
+              pdfKey: atestado.pdfKey,
+              signedPdfKey: atestado.signedPdfKey,
+              /* ⚠️ `sourceSha256` e não `contentHash`: ao lado de dois hashes de
+                 TEXTO, um terceiro campo chamado `contentHash` nomeando o SHA
+                 dos BYTES é a confusão que produziu a B474. O nome diz o que é. */
+              sourceSha256: atestado.sourceSha256,
+              /* O identificador do provedor — o mesmo `transactionId` da linha
+                 de `SignatureAttempt`, com o nome que o resto da trilha usa. */
+              signatureId: paga?.transactionId ?? null,
+              tentativaId: paga?.id ?? null,
+              statusDaTentativa: paga?.status ?? null,
             },
           },
         }),
       );
       log.assinatura.error("assinatura paga sem registro na entry", undefined, {
         entryId: entry.id,
-        motivo,
+        motivo: origem.motivo,
       });
     } catch {
       /* A trilha é importante e NÃO é o produto: uma falha ao registrá-la não
@@ -1126,7 +1319,7 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
      * aprovada, e apagar artefato clínico para economizar bytes não é uma troca
      * que este produto faça (invariante 4).
      */
-    const pdfKeyDoTexto = `documents/${ctx.tenantId}/prontuario/${entry.id}-${hashDoTexto}.pdf`;
+    const pdfKeyDoTexto = chaveDoPdfDoProntuario(ctx.tenantId, entry.id, hashDoTexto);
     let pdfKey = entry.pdfKey === pdfKeyDoTexto ? entry.pdfKey : null;
     if (!pdfKey) {
       /*
@@ -1146,7 +1339,12 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
        * assinatura nenhuma por causa de dinheiro já gasto, e a correção do
        * médico já está no registro — o certo é assinar o texto que vale.
        */
-      if (entry.pdfKey) await registrarAssinaturaOrfa("texto_mudou_antes_de_assinar");
+      if (entry.pdfKey) {
+        await registrarAssinaturaOrfa({
+          motivo: "texto_mudou_antes_de_assinar",
+          pdfKeyAtestado: entry.pdfKey,
+        });
+      }
       const pdfBytes = await renderProntuarioPdf({
         clinicName: ctx.clinicName,
         patientName: patient?.name ?? "Paciente",
@@ -1275,10 +1473,14 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
        * ⛔ Não transforme isto em retentativa automática: reassinar sozinho
        * gastaria a franquia do médico (D58) por uma decisão que é dele.
        */
-      await registrarAssinaturaOrfa("texto_mudou_antes_de_pousar", {
-        signatureId,
+      await registrarAssinaturaOrfa({
+        motivo: "texto_mudou_antes_de_pousar",
+        /* Esta execução assinou o texto que estava aqui quando o PDF foi
+           gerado: `hashDoTexto` é, nesta origem, o texto ATESTADO de verdade. */
+        textoAtestado: hashDoTexto,
         /* O SHA dos bytes assinados — a mesma âncora do `prontuario.signed`. */
-        contentHash: sourceSha256,
+        sourceSha256,
+        signatureId,
         signedPdfKey: signedKey,
       });
       /*

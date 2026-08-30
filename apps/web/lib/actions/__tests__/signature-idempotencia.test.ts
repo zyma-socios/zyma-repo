@@ -118,14 +118,25 @@ function repositorioEmMemoria(tenantId: string) {
     },
 
     /* A MESMA pergunta que o `findFirst` do banco faz: existe linha DESTE alvo
-       com `transactionId` gravado? Qualquer conteúdo — a pergunta é sobre o
-       artefato, e é ela que deixa a retomada passar pela trava da entry. */
-    async temAssinaturaPagaPendente(alvo) {
+       com `transactionId` gravado? E o dublê honra o ESCOPO da união — um que
+       ignorasse `estes-bytes` devolveria a linha de outro conteúdo, que é
+       exatamente o `transactionId` adivinhado que a B474 proíbe na trilha. */
+    async assinaturaPagaPendente(alvo, busca) {
       const prefixo = `${tenantId}|${alvo.kind}|${alvo.id}|`;
+      const alvoExato =
+        busca.escopo === "estes-bytes" ? `${prefixo}${busca.sourceSha256}` : null;
       for (const l of linhas.values()) {
-        if (l.chave.startsWith(prefixo) && l.transactionId !== null) return true;
+        if (!l.chave.startsWith(prefixo)) continue;
+        if (l.transactionId === null) continue;
+        if (alvoExato !== null && l.chave !== alvoExato) continue;
+        return {
+          id: l.id,
+          transactionId: l.transactionId,
+          sourceSha256: l.chave.slice(prefixo.length),
+          status: l.status,
+        };
       }
-      return false;
+      return null;
     },
     /**
      * A TRAVA DO ATO COBRADO, com o MESMO predicado do banco.

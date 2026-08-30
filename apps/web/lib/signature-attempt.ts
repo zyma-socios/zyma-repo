@@ -94,6 +94,45 @@ export interface AlvoDeAssinatura {
   id: string;
 }
 
+/**
+ * A linha PAGA que ainda não pousou — os IDENTIFICADORES, nunca só a existência.
+ *
+ * ☠️ Ela nasceu porque `temAssinaturaPagaPendente` devolvia um booleano e a
+ * trilha do órfão, que é o único registro de uma assinatura ICP-Brasil paga que
+ * não vale para o prontuário, não tinha de onde tirar o `transactionId` (B474).
+ * Perguntar "existe?" e escrever a resposta sem poder nomeá-la produz um
+ * registro que PARECE resposta.
+ */
+export interface AssinaturaPagaPendente {
+  /** A linha de `SignatureAttempt`. */
+  id: string;
+  /** A prova da cobrança — o identificador opaco do provedor. */
+  transactionId: string;
+  /** O SHA-256 dos bytes que foram pagos. A âncora de tudo. */
+  sourceSha256: string;
+  status: string;
+}
+
+/**
+ * QUAL assinatura paga se procura — e o escopo se DECLARA.
+ *
+ * ☠️ União discriminada e não um filtro opcional, pela regra permanente do
+ * `AGENTS.md`: `{ sourceSha256?: string }` degrada em silêncio para "qualquer
+ * uma" quando o valor vem vazio, e aqui "qualquer uma" significa nomear na
+ * trilha um `transactionId` que pode ser de OUTRO episódio. Um identificador
+ * adivinhado é pior que ausente — é exatamente a doença da B474.
+ *
+ *   `qualquer-conteudo` → *"existe alguma paga pendente para este artefato?"*.
+ *     É a pergunta da RETOMADA (achado N4): ela decide se a execução nova pode
+ *     passar pela trava da entry. ⚠️ Com várias, a linha devolvida é a mais
+ *     recente — use para DECIDIR, nunca para IDENTIFICAR.
+ *   `estes-bytes` → *"qual paga cobre ESTES bytes?"*. Exata: o unique
+ *     `(tenant, kind, targetId, sourceSha256)` garante no máximo uma.
+ */
+export type BuscaDeAssinaturaPaga =
+  | { escopo: "qualquer-conteudo" }
+  | { escopo: "estes-bytes"; sourceSha256: string };
+
 /** A linha, no que a retomada precisa dela. */
 export interface TentativaDeAssinatura {
   id: string;
@@ -161,8 +200,15 @@ export interface RepositorioDeTentativas {
    *
    * ⛔ Não afirma que a assinatura POUSOU — para isso quem responde é a entry
    * (`signedPdfKey`), lida antes disto na action.
+   *
+   * ⚠️ DEVOLVE A LINHA, e não um booleano (conserto da B474): quem escreve a
+   * trilha do órfão precisa NOMEAR a assinatura paga, e não só saber que ela
+   * existe. Quem só decide compara com `null`.
    */
-  temAssinaturaPagaPendente(alvo: AlvoDeAssinatura): Promise<boolean>;
+  assinaturaPagaPendente(
+    alvo: AlvoDeAssinatura,
+    busca: BuscaDeAssinaturaPaga,
+  ): Promise<AssinaturaPagaPendente | null>;
 
   /**
    * TOMA a trava do ato cobrado — atômico, num `UPDATE` condicional.
@@ -351,7 +397,7 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
       return linha;
     },
 
-    async temAssinaturaPagaPendente(alvo) {
+    async assinaturaPagaPendente(alvo, busca) {
       const linha = await withTenant(tenantId, (tx) =>
         tx.signatureAttempt.findFirst({
           where: {
@@ -361,11 +407,30 @@ export function repositorioDeTentativas(tenantId: string): RepositorioDeTentativ
             /* `transactionId` gravado É a prova de que o crédito foi gasto —
                a mesma coluna que faz `assinarComRetomada` pular o passo caro. */
             transactionId: { not: null },
+            /* ⚠️ O espalhamento condicional é CONSEQUÊNCIA de uma escolha que o
+               chamador já declarou na união, nunca um filtro que possa vir
+               vazio por descuido — é o que separa isto do "filtro opcional
+               falha aberto" do `AGENTS.md`. */
+            ...(busca.escopo === "estes-bytes"
+              ? { sourceSha256: busca.sourceSha256 }
+              : {}),
           },
-          select: { id: true },
+          /* Ordem EXPLÍCITA: sem ela, "a linha paga" de um alvo com mais de uma
+             seria a que o Postgres devolvesse primeiro — e um `transactionId`
+             arbitrário na trilha é a B474 outra vez, por outro caminho. */
+          orderBy: { updatedAt: "desc" },
+          select: { id: true, transactionId: true, sourceSha256: true, status: true },
         }),
       );
-      return linha !== null;
+      /* O `not: null` do `where` não estreita o tipo; o `tsc` continua vendo
+         `string | null`. Estreitar aqui é de graça e evita um `as`. */
+      if (linha === null || linha.transactionId === null) return null;
+      return {
+        id: linha.id,
+        transactionId: linha.transactionId,
+        sourceSha256: linha.sourceSha256,
+        status: linha.status,
+      };
     },
 
     async tomarTravaDaCobranca(id, { agora, limite }) {
