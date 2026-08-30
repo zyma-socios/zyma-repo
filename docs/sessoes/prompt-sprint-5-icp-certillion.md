@@ -7,6 +7,28 @@
 
 ---
 
+## 🙋 O PRIMEIRO ATO DA SESSÃO É UMA CONVERSA, NÃO UMA EXECUÇÃO
+
+**As três pré-condições abaixo se DISCUTEM com o dono antes de qualquer uma ser
+executada.** Ele pediu isso por escrito em 30/08/2026. Na prática:
+
+1. Abra a sessão apresentando as três, cada uma com o que está em jogo e as
+   opções reais (use `AskUserQuestion` quando disponível — uma pergunta por
+   vez, como manda o protocolo de entrevista da `criar-specs`).
+2. **Pré-condição 1 (Q2)**: apresente a sugestão registrada (SOLO 200 ·
+   CLINICA 700 · PRO 1.500) COM a conta que a sustenta e as alternativas —
+   números diferentes, folga diferente, ou teto por médico em vez de por
+   plano. O dono decide; a resposta entra na Q2 como `respondida`, com data.
+3. **Pré-condição 2 (numeração + invariantes)**: proponha as invariantes
+   candidatas escritas abaixo e pergunte se faltam outras ou se alguma está
+   errada — invariante aprovada pelo dono vale mais que invariante deduzida.
+   Só então a `criar-specs` roda o modo Revisar.
+4. **Pré-condição 3 (gates)**: confirme com ele o acréscimo dos dois gates —
+   é ampliação de escopo de verificação, e escopo é dele.
+
+⛔ Discutir não é diluir: enquanto a Q2 não tiver resposta, o sprint segue
+`bloqueado` — a conversa é o caminho para destravar, não um atalho por cima.
+
 ## 🔴 PRÉ-CONDIÇÃO 1 — O SPRINT ESTÁ `bloqueado`, E O BLOQUEIO É DECISÃO DO DONO
 
 **A Q2 segue sem resposta**: qual o teto de assinaturas mensais de cada plano
