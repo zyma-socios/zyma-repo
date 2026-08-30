@@ -1043,6 +1043,29 @@ describe("quem decide o destrave da entry é a COBRANÇA, não a classe do erro 
     /* E a correção do médico continua no registro, em qualquer dos desfechos —
        assinatura recusada não pode desfazer o que ele escreveu. */
     expect(b.mundo.entry.content).toEqual({ queixaPrincipal: "texto CORRIGIDO pelo médico" });
+
+    /*
+     * 🔴 E A PRIMEIRA ASSINATURA, QUE FOI PAGA, APARECE NA TRILHA.
+     *
+     * ☠️ Esta é a METADE QUE O CONSERTO CRIOU, e ela não pode ficar muda. Antes,
+     * a assinatura da versão anterior era REAPROVEITADA — errada, mas de graça.
+     * Agora ela fica encalhada: ninguém a retoma, porque o texto novo tem outro
+     * SHA e abre outra linha. Trocamos uma assinatura errada por uma assinatura
+     * PERDIDA, e dinheiro perdido em silêncio é a metade que a D75 já custou uma
+     * vez. Sem esta asserção, alguém "simplifica" o registro e o custo some.
+     */
+    const orfa = b.mundo.audits.find((a) => a.action === "prontuario.signature_orphaned");
+    expect(orfa, "a assinatura paga da versão anterior não foi registrada").toBeDefined();
+    expect(orfa?.metadata.motivo).toBe("texto_mudou_antes_de_assinar");
+    /*
+     * ⚠️ E O CUSTO, MEDIDO E DECLARADO: a reassinatura do texto corrigido COBRA
+     * DE NOVO. É outro documento, e a linha da 4.1 é ancorada no SHA dos bytes.
+     * O total de 2 é a consequência honesta de o médico ter editado depois de
+     * uma assinatura paga — antes do conserto era 1, e o que a economia comprava
+     * era uma assinatura ICP-Brasil atestando o texto errado. Está aqui para que
+     * ninguém "otimize" de volta sem ver o que a otimização custa.
+     */
+    expect(b.mundo.cobrancas(), "o texto novo é outro documento").toBe(2);
   });
 
   it("🔴 o texto mudar ENTRE a geração do PDF e o pouso impede o pouso (N4-residual) @spec:AC-4.2.3", async () => {
