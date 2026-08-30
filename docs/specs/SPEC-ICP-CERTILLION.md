@@ -82,7 +82,7 @@ assinatura; cada 1 MB extra equivale a 1 assinatura. Pós-pago, sem franquia mí
 
 ## Decisões
 
-> ⚠️ **Esta tabela é um extrato de D50–D59 e parou aí.** As decisões **D60–D83**
+> ⚠️ **Esta tabela é um extrato de D50–D59 e parou aí.** As decisões **D60–D84**
 > nasceram durante os sprints 1 a 4 e vivem **só no JSON**, que é o canônico —
 > `decisoes` em `SPEC-ICP-CERTILLION.json`. Não copie nenhuma para cá: duas
 > listas com o mesmo item divergem na primeira vez que alguém edita só uma.

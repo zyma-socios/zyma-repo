@@ -310,6 +310,42 @@ function hashDoTextoNaChaveDoPdf(
 }
 
 /**
+ * A chave do PDF ASSINADO — endereçada pelo texto E pela ASSINATURA (B475/N8).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 A PROPRIEDADE: DUAS ASSINATURAS PAGAS DISTINTAS NUNCA ESCREVEM NA MESMA
+ * CHAVE.
+ *
+ * Antes a chave era `<entryId>-<hashDoTexto>.pdf` — endereçada só pelo texto —,
+ * e o comentário ao lado afirmava que o artefato pago ficava *"sem risco de ser
+ * sobrescrito"*. Isso era verdade para versões DIFERENTES do texto e falso para
+ * a MESMA versão assinada duas vezes: o gate mediu a segunda assinatura apagando
+ * a primeira (`tx-1` → `tx-3`). O PDF assinado não se reescreve (invariante 6) e
+ * não se apaga (invariante 4); uma chave que colide viola as duas de uma vez.
+ *
+ * ⚠️ `encodeURIComponent` e não uma sanitização qualquer: o `transaction_id` é
+ * `type: string` livre no OpenAPI da Certillion (o exemplo é `"147169519"`, mas
+ * o contrato não promete isso), e trocar caracteres por `_` é uma função NÃO
+ * injetiva — dois identificadores distintos poderiam voltar a colidir, que é
+ * exatamente o defeito que esta chave existe para fechar. A codificação é
+ * bijetiva e, para a forma documentada, é a IDENTIDADE: a chave continua
+ * legível.
+ *
+ * ⚠️ A retomada da MESMA assinatura reescreve a MESMA chave com os MESMOS
+ * bytes, e isso é desejado: duas abas que retomam a mesma transação (o caso
+ * `[C2]`) convergem para um artefato só. O que a chave separa são assinaturas
+ * DISTINTAS, não gravações repetidas da mesma.
+ */
+function chaveDoProntuarioAssinado(
+  tenantId: string,
+  entryId: string,
+  hashDoTexto: string,
+  transactionId: string,
+): string {
+  return `signed/${tenantId}/prontuario/${entryId}-${hashDoTexto}-${encodeURIComponent(transactionId)}.pdf`;
+}
+
+/**
  * Traduz o erro de domínio para a frase que o médico lê.
  *
  * `provider` é o PSC da sessão dele, quando conhecido — é o que permite à
@@ -1400,10 +1436,16 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       podePousarAPartirDeAgora,
     );
 
-    /* Endereçada pelo texto, como a do PDF de origem e pelo mesmo motivo: a
-       assinatura de uma versão do prontuário não pode ocupar o lugar da
-       assinatura de outra. */
-    const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}-${hashDoTexto}.pdf`;
+    /* Endereçada pelo texto E pela ASSINATURA — o porquê está em
+       `chaveDoProntuarioAssinado`. Endereçá-la só pelo texto (como era até o
+       achado N8) fazia duas assinaturas pagas do MESMO texto colidirem, e a
+       segunda apagava a primeira. */
+    const signedKey = chaveDoProntuarioAssinado(
+      ctx.tenantId,
+      entry.id,
+      hashDoTexto,
+      signatureId,
+    );
     await storage.putObject({ key: signedKey, contentType: "application/pdf" }, signedPdf);
 
     /*
@@ -1459,8 +1501,10 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
        *
        * O que fica, e é por isso que o órfão é recuperável:
        *   • o PDF assinado está no storage, em `signedKey` — chave endereçada
-       *     pelo hash do texto que ele atesta, então ele nunca se confunde com
-       *     a assinatura da versão corrente e nada o sobrescreve;
+       *     pelo texto que ele atesta E pela assinatura que o produziu, então
+       *     ele não se confunde com a assinatura da versão corrente nem com
+       *     outra assinatura da MESMA versão (conserto do N8: até 29/08/2026
+       *     esta linha afirmava a segunda metade e ela era falsa);
        *   • a linha de `SignatureAttempt` continua com o `transactionId`, então
        *     a cobrança está provada e NUNCA será feita de novo por estes bytes;
        *   • esta linha de trilha diz os dois hashes — o que a assinatura atesta

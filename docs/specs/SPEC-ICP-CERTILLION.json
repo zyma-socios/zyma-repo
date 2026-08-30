@@ -397,6 +397,21 @@
         "CI",
         "toda medição de mutação daqui em diante"
       ]
+    },
+    {
+      "id": "D84",
+      "titulo": "A chave do PDF assinado do prontuário passa a nomear a ASSINATURA, não só o texto",
+      "quando": "2026-08-30",
+      "decisor": "dono decidiu a DIREÇÃO (incluir o identificador da assinatura na chave); o coder executou",
+      "decisao": "A chave do artefato assinado do prontuário deixa de ser `signed/{tenant}/prontuario/{entryId}-{hashDoTexto}.pdf` e passa a ser `signed/{tenant}/prontuario/{entryId}-{hashDoTexto}-{encodeURIComponent(transactionId)}.pdf`. ⚠️ **Isto NÃO é escolha de implementação**: é o endereço de um artefato clínico com **20 anos de guarda**, e por isso mora numa `D*`. A propriedade que a chave passa a garantir é *duas assinaturas pagas distintas nunca escrevem na mesma chave* — o `transaction_id` é, pelo próprio OpenAPI da Certillion, o que identifica UMA assinatura (*\"cada documento assinado possui seu próprio transaction_id\"*). `encodeURIComponent` e não uma sanitização qualquer: o campo é `type: string` livre no contrato do fornecedor, e trocar caracteres por `_` é uma função NÃO injetiva — dois identificadores distintos voltariam a colidir, que é o defeito que a chave existe para fechar. Para a forma documentada (`\"147169519\"`) a codificação é a IDENTIDADE, e a chave continua legível.",
+      "o_que_continua_valendo_para_as_chaves_antigas": "⛔ **Nada é reescrito, movido ou apagado** — o formato novo vale para escrita NOVA. Todo `signedPdfKey` já gravado aponta para o formato antigo, continua válido e continua servível, e é assim que tem de ser (invariante 4: artefato clínico não se apaga). ✅ **Medido antes de decidir**: nenhum consumidor RECONSTRÓI a chave — todos leem a COLUNA (`signedPdfKey ?? pdfKey` em `share.ts:287`, `clinical-export.ts:252`, `documents.ts:577`; o manifesto de exportação é testado com a chave arbitrária `\"assinado.pdf\"`, que não casa formato nenhum). Se algum dia alguém derivar a chave em vez de lê-la, os artefatos antigos somem em silêncio — e é por isso que esta linha existe.",
+      "por_que_nao_pelo_putObject_condicional": "A outra saída era o storage RECUSAR sobrescrever chave existente. Medido antes de escolher: `packages/core/src/ports/storage.ts:16` é `putObject(request, body): Promise<void>` — **não tem escrita condicional**. Fazê-la existir mudaria a interface do port, o adapter S3 e TODOS os dublês do repositório, num sprint que já tem duas migrations fora de produção. Incluir o `transactionId` é local a `signature.ts` e o identificador **já está em mãos** naquele ponto (a assinatura acabou de voltar). ⚠️ A escrita condicional continua sendo a defesa mais forte — ela protegeria TODO artefato, não só este — e fica registrada como caminho para quando houver sprint de infraestrutura de storage.",
+      "o_que_isto_conserta_e_o_que_ja_estava_consertado": "☠️ **Defesa em profundidade, e a medição diz por quê.** O gerador desta colisão era o **N6/B473** (o render não determinístico), consertado horas antes: só com bytes diferentes para o MESMO texto é que uma segunda linha de tentativa nascia e uma SEGUNDA assinatura era cobrada — foi assim que o gate mediu `tx-1` → `tx-3` colidindo na chave endereçada pelo texto. Confirmado por medição, não por leitura: com o render determinístico, o caminho `T1 → T2 → T1` re-renderiza T1, cai no MESMO `sourceSha256`, reaproveita a linha paga e **RETOMA sem cobrar** (medido pela action: 2 cobranças e 2 linhas de tentativa, nunca 3). Varridos os outros caminhos, nenhum produz duas assinaturas pagas distintas do mesmo texto que ambas gravem artefato. ⚠️ Isso torna a colisão inalcançável **hoje**, não impossível — e o custo dela é uma assinatura ICP-Brasil real, paga e irreversível destruída pelo próprio produto, em silêncio, com a trilha do órfão seguindo a dizer 'recuperável' (a metade que a D75 existe para impedir). Para um artefato de 20 anos, a troca é barata.",
+      "afeta": [
+        "apps/web/lib/actions/signature.ts (`chaveDoProntuarioAssinado`)",
+        "o storage: chaves novas convivem com as antigas, sem migração",
+        "B475 (N8) · B473 (N6, o gerador) · invariantes 4 e 6 · D75"
+      ]
     }
   ],
   "stack": [

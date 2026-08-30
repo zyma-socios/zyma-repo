@@ -2367,6 +2367,119 @@ describe("a trilha da assinatura órfã diz a VERDADE sobre qual texto foi pago"
 });
 
 describe("duas assinaturas pagas distintas nunca escrevem na mesma chave", () => {
+  it("🔴 a assinatura órfã e a da versão nova não ocupam a MESMA chave (S1/Q03)", async () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * 🔴 A PROPRIEDADE (achado N8 / B475): *duas assinaturas pagas distintas
+     * nunca escrevem na mesma chave.*
+     *
+     * ☠️ O comentário da action prometia que o artefato órfão ficava *"sem risco
+     * de ser sobrescrito"* — verdade para uma versão DIFERENTE do texto, falso
+     * para a MESMA versão assinada duas vezes. O gate mediu a segunda assinatura
+     * apagando a primeira (`%PDF tx-1` → `%PDF tx-3`), e o registro do órfão
+     * seguia apontando para bytes que não existiam mais: a palavra "recuperável"
+     * da D75 virando falsa em silêncio, sobre uma assinatura ICP-Brasil real,
+     * paga e irreversível.
+     *
+     * ⚠️ A asserção final é sobre os BYTES, não sobre a chave. Chaves diferentes
+     * são o mecanismo de hoje; o que tem de ser verdade é que o artefato pago
+     * continue lá, íntegro (invariantes 4 e 6).
+     */
+    let mudou = false;
+    const holder: { b?: Awaited<ReturnType<typeof bancada>> } = {};
+    const b = await bancada({
+      aoBaixar: () => {
+        if (mudou) return;
+        mudou = true;
+        const bb = holder.b!;
+        bb.mundo.entry.contentHash = TEXTO_CORRIGIDO.hash;
+        bb.mundo.entry.content = { ...TEXTO_CORRIGIDO.content };
+      },
+    });
+    holder.b = b;
+
+    /* 1. O texto muda com a assinatura em voo → órfã registrada, com o artefato
+          pago no storage. */
+    const primeira = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(primeira.ok).toBe(false);
+    const orfa = b.mundo.audits.find((a) => a.action === "prontuario.signature_orphaned");
+    const chaveDaOrfa = orfa?.metadata.signedPdfKey as string | undefined;
+    expect(chaveDaOrfa, "a trilha do órfão não diz onde estão os bytes pagos").toBeTruthy();
+    const bytesDaOrfa = b.mundo.objetos.get(chaveDaOrfa!);
+    expect(bytesDaOrfa, "o artefato pago não chegou ao storage").toBeDefined();
+
+    /* 2. O médico assina o texto corrigido, e essa assinatura POUSA. */
+    const segunda = await b.acoes.signProntuario({ entryId: ENTRY });
+    expect(segunda.ok, segunda.ok ? "" : segunda.error).toBe(true);
+    /* ÂNCORA: são DUAS assinaturas pagas distintas, não uma retomada. */
+    expect(b.mundo.cobrancas(), "âncora: a segunda assinatura não foi cobrada").toBe(2);
+    expect(b.mundo.entry.signedPdfKey).toBeTruthy();
+
+    /* 🔴 O artefato pago da primeira continua lá, com os bytes DELE. */
+    expect(
+      b.mundo.objetos.get(chaveDaOrfa!),
+      "a assinatura seguinte sobrescreveu o artefato pago do órfão",
+    ).toEqual(bytesDaOrfa);
+    /* E a assinatura nova tem artefato próprio, que não é o do órfão. */
+    expect(b.mundo.entry.signedPdfKey).not.toBe(chaveDaOrfa);
+    expect(b.mundo.objetos.get(b.mundo.entry.signedPdfKey!)).not.toEqual(bytesDaOrfa);
+  });
+
+  it("🔴 o MESMO texto assinado por transações diferentes nunca compartilha endereço", async () => {
+    /*
+     * ☠️ A METADE QUE O CASO ACIMA NÃO ALCANÇA, e ela é a razão do conserto.
+     * Lá os dois artefatos são de textos DIFERENTES — uma chave endereçada só
+     * pelo texto já os separaria. O que a B475 mediu foi a colisão de duas
+     * assinaturas pagas do MESMO texto, e é ela que este caso varre.
+     *
+     * ⚠️ O DOMÍNIO É O DOS IDENTIFICADORES DO PROVEDOR, e isso é deliberado: o
+     * OpenAPI da Certillion declara `transaction_id` como `type: string` livre
+     * (o exemplo é `"147169519"`, mas o contrato não promete formato nenhum).
+     * Uma fixture com um identificador só provaria a propriedade num ponto do
+     * domínio — a regra permanente do `AGENTS.md` — e é exatamente nos valores
+     * que precisam de escape que uma sanitização não-injetiva volta a colidir.
+     */
+    const IDENTIFICADORES = [
+      /* A forma do exemplo oficial da Certillion. */
+      "147169519",
+      /* A forma que o adapter mock produz. */
+      "mock-tx-2f1a4c6e-9b70-4d55-8a12-0e3f7c5d9b41",
+      /* Separadores que a chave precisa escapar para não virar outra estrutura. */
+      "TX/2026/08/29#7",
+      /* Não-ASCII: o contrato do fornecedor não o proíbe. */
+      "transação-de-assinatura-áéô",
+      /* Um par que só difere no que uma sanitização ingênua apagaria — se `/` e
+         `#` virassem `_`, este e o de cima colidiriam, e colisão de chave É o
+         defeito que esta trava existe para pegar. */
+      "TX_2026_08_29_7",
+    ];
+
+    const chaves = new Map<string, string>();
+    for (const id of IDENTIFICADORES) {
+      const b = await bancada({ transacoes: [id] });
+      const r = await b.acoes.signProntuario({ entryId: ENTRY });
+      expect(r.ok, `${id}: ${r.ok ? "" : r.error}`).toBe(true);
+      const chave = b.mundo.entry.signedPdfKey;
+      expect(chave, `${id}: nada foi gravado`).toBeTruthy();
+      /* ÂNCORA: os bytes DAQUELA assinatura estão mesmo nessa chave — sem ela,
+         uma chave qualquer (inclusive uma constante) satisfaria a distinção. */
+      expect(
+        b.mundo.objetos.get(chave!),
+        `${id}: a chave não guarda os bytes desta assinatura`,
+      ).toEqual(new Uint8Array([37, 80, 68, 70, ...Buffer.from(id)]));
+      chaves.set(id, chave!);
+    }
+
+    /*
+     * 🔴 A PROPRIEDADE: o MESMO prontuário, o MESMO texto, assinaturas pagas
+     * DISTINTAS — e nenhum par compartilha endereço.
+     */
+    expect(
+      new Set(chaves.values()).size,
+      `chaves colidiram:\n${[...chaves.values()].join("\n")}`,
+    ).toBe(IDENTIFICADORES.length);
+  });
+
   it("🔴 o texto que VOLTA a uma versão já paga retoma, não cobra de novo @spec:AC-4.2.7", async () => {
     /*
      * ═════════════════════════════════════════════════════════════════════════
