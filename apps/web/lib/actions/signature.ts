@@ -833,6 +833,34 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
   if (!entry.content) {
     return { ok: false, error: "Seu papel não permite ler o prontuário para assiná-lo." };
   }
+  /*
+   * 🔴 O HASH DO TEXTO É O QUE AMARRA A ASSINATURA AO REGISTRO — sem ele não se
+   * assina, e a recusa é AQUI, antes de qualquer coisa cara.
+   *
+   * ☠️ ESTA É A PEÇA QUE FALTAVA NO N4-RESIDUAL, e vale a pena dizer por quê.
+   * A assinatura ICP-Brasil atesta BYTES, não intenção: o que ela prova é que
+   * um PDF específico existia. Ligar essa prova ao prontuário exige saber QUAL
+   * texto aquele PDF desenha — e o `contentHash` é exatamente isso, gravado por
+   * quem escreve o conteúdo (`approveDraft` e `editEntryWithinWindow`, os dois
+   * com a mesma fórmula) e impresso no rodapé de toda página do PDF. Daqui para
+   * baixo, `hashDoTexto` é a identidade do texto que esta assinatura vai
+   * atestar, e é ele que decide a chave do PDF e a gravação lá embaixo.
+   *
+   * ⚠️ Entry sem `contentHash` é anterior ao Épico 30 e não tem como provar
+   * nada: a coluna é `String?` por causa dela. Assinar mesmo assim produziria
+   * uma assinatura ICP-Brasil real, paga e irreversível que ninguém consegue
+   * amarrar a uma versão do registro — que é a doença inteira. Recusar custa
+   * zero e é reversível: um backfill do hash devolve a entry ao caminho normal.
+   */
+  const hashDoTexto = entry.contentHash;
+  if (!hashDoTexto) {
+    return {
+      ok: false,
+      error:
+        "Este prontuário é anterior ao registro de integridade e não pode ser assinado " +
+        "digitalmente. Fale com o suporte antes de tentar de novo.",
+    };
+  }
   if (entry.approvedBy !== ctx.userId) {
     return { ok: false, error: "Somente quem aprovou o prontuário pode assiná-lo." };
   }
@@ -968,6 +996,72 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     umaAssinaturaPagaPodePousar = true;
   };
 
+  /**
+   * 🔴 UMA ASSINATURA PAGA QUE NÃO VAI POUSAR — escrita na trilha, nunca
+   * apagada da existência.
+   *
+   * ☠️ POR QUE ISTO EXISTE. O conserto do N4-residual recusa pousar uma
+   * assinatura sobre um texto que mudou depois dela. Isso está certo — mas
+   * troca um dano por outro: a assinatura existe, foi COBRADA da franquia do
+   * médico (D58), e agora não vale para o registro. Silenciar seria fingir que
+   * ela não aconteceu, e é a mesma escolha que a D75 já fez uma vez: órfão
+   * RECUPERÁVEL se declara, dado perdido se chora depois.
+   *
+   * O que a linha guarda, e por que cada campo:
+   *   • `textoAtestado` × `textoAgora` — os dois lados da divergência, que é o
+   *     motivo da recusa e a única forma de reconstruir o episódio;
+   *   • `pdfKey`/`signedPdfKey` — as chaves são endereçadas pelo hash do texto,
+   *     então o artefato pago continua no storage, íntegro e sem risco de ser
+   *     sobrescrito pela assinatura da versão seguinte;
+   *   • `motivo` — distingue as duas origens, que têm consequências diferentes.
+   *
+   * ⚠️ A PERGUNTA VEM PRIMEIRO. Sem `temAssinaturaPagaPendente`, este registro
+   * viraria ruído: reimprimir um PDF porque o texto mudou é rotina, e só é
+   * órfão quando alguém pagou por aquela versão. Órfão de mentira na trilha
+   * gasta a atenção que o órfão de verdade vai precisar.
+   */
+  const registrarAssinaturaOrfa = async (
+    motivo: "texto_mudou_antes_de_assinar" | "texto_mudou_antes_de_pousar",
+    extra: Record<string, string | null> = {},
+  ): Promise<void> => {
+    try {
+      if (!(await repositorio.temAssinaturaPagaPendente(alvo))) return;
+      /* ⛔ Pelo leitor do `clinical-access`, nunca por um `findFirst` novo — o
+         guard do build reprova (invariante 3), e ele está certo: uma segunda
+         porta para o mesmo dado é como a classe do B37 nasce. `contentHash` é
+         METADADO, então `CLINICAL_ACCESS_METADATA_ONLY` basta e não pede papel
+         nenhum para escrever a trilha. */
+      const textoAgora = await withTenant(ctx.tenantId, (tx) =>
+        readEntry(tx, CLINICAL_ACCESS_METADATA_ONLY, { id: entry.id }),
+      );
+      await withTenant(ctx.tenantId, (tx) =>
+        tx.auditLog.create({
+          data: {
+            tenantId: ctx.tenantId,
+            userId: ctx.userId,
+            action: "prontuario.signature_orphaned",
+            metadata: {
+              entryId: entry.id,
+              motivo,
+              provider: session.provider,
+              textoAtestado: hashDoTexto,
+              textoAgora: textoAgora?.contentHash ?? null,
+              pdfKey: entry.pdfKey,
+              ...extra,
+            },
+          },
+        }),
+      );
+      log.assinatura.error("assinatura paga sem registro na entry", undefined, {
+        entryId: entry.id,
+        motivo,
+      });
+    } catch {
+      /* A trilha é importante e NÃO é o produto: uma falha ao registrá-la não
+         pode derrubar a assinatura que está indo bem. */
+    }
+  };
+
   try {
     const storage = buildStorage();
     const user = await prisma.user.findUnique({
@@ -1008,9 +1102,51 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       (template?.sections as TemplateSection[] | undefined) ??
       DEFAULT_TEMPLATES[0]!.sections;
 
-    // Gera o PDF do prontuário 1× (idempotente) — depois assina por cima.
-    let pdfKey = entry.pdfKey;
+    /*
+     * 🔴 A CHAVE DO PDF É ENDEREÇADA PELO TEXTO — e é isto que torna a
+     * idempotência honesta (achado N4-residual).
+     *
+     * ☠️ Antes a chave era `…/<entryId>.pdf` e o campo era GRUDENTO: gerado uma
+     * vez, nunca regerado, nunca limpo por nada em `apps/web`. Então, depois de
+     * uma assinatura que morreu no meio, o médico corrigia o texto e mandava
+     * assinar de novo — e esta função reaproveitava o PDF ANTIGO. A assinatura
+     * nova, paga, atestava a versão anterior do prontuário, sem que nada
+     * financeiro sinalizasse. Um PDF por entry não consegue representar duas
+     * versões do texto da entry; é o mesmo erro de um cache sem chave.
+     *
+     * Com o hash na chave, "o PDF guardado ainda serve?" deixa de ser uma
+     * suposição e vira uma comparação: se a chave esperada não é a que está
+     * gravada, o texto mudou e o PDF é regerado. O reaproveitamento continua
+     * valendo — e continua não cobrando de novo, porque a linha da 4.1 é
+     * ancorada no SHA dos bytes — sempre que o texto for o mesmo, que é
+     * exatamente o caso da retomada.
+     *
+     * ⚠️ O objeto velho fica no storage sem ninguém apontando para ele. É
+     * deliberado: ele é o PDF de uma versão do registro que existiu e foi
+     * aprovada, e apagar artefato clínico para economizar bytes não é uma troca
+     * que este produto faça (invariante 4).
+     */
+    const pdfKeyDoTexto = `documents/${ctx.tenantId}/prontuario/${entry.id}-${hashDoTexto}.pdf`;
+    let pdfKey = entry.pdfKey === pdfKeyDoTexto ? entry.pdfKey : null;
     if (!pdfKey) {
+      /*
+       * 🔴 O PDF GUARDADO ERA DE OUTRA VERSÃO DO TEXTO — e se ELA chegou a ser
+       * paga, existe uma assinatura órfã que não pode ser fingida como
+       * inexistente (mesma família da D75).
+       *
+       * ⚠️ Este é o caminho MAIS COMUM do órfão, e não o `pousou === 0` lá
+       * embaixo: a execução anterior morreu depois de cobrar, o médico corrigiu
+       * o texto, e a assinatura daquela versão fica encalhada — ninguém a
+       * retoma, porque os bytes novos têm outro SHA e abrem outra linha. Antes
+       * do conserto ela ERA retomada, e pousava sobre o texto corrigido: era
+       * exatamente o N4-residual. Trocamos uma assinatura errada por uma
+       * assinatura perdida, e a segunda tem de aparecer na trilha.
+       *
+       * ⚠️ Seguimos assinando mesmo assim. Recusar deixaria o prontuário sem
+       * assinatura nenhuma por causa de dinheiro já gasto, e a correção do
+       * médico já está no registro — o certo é assinar o texto que vale.
+       */
+      if (entry.pdfKey) await registrarAssinaturaOrfa("texto_mudou_antes_de_assinar");
       const pdfBytes = await renderProntuarioPdf({
         clinicName: ctx.clinicName,
         patientName: patient?.name ?? "Paciente",
@@ -1027,7 +1163,7 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
         authorCrm: crm,
         approvedAt: entry.signedAt,
       });
-      pdfKey = `documents/${ctx.tenantId}/prontuario/${entry.id}.pdf`;
+      pdfKey = pdfKeyDoTexto;
       await storage.putObject({ key: pdfKey, contentType: "application/pdf" }, pdfBytes);
       await withTenant(ctx.tenantId, (tx) =>
         tx.prontuarioEntry.update({ where: { id: entry.id }, data: { pdfKey } }),
@@ -1066,12 +1202,42 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       podePousarAPartirDeAgora,
     );
 
-    const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}.pdf`;
+    /* Endereçada pelo texto, como a do PDF de origem e pelo mesmo motivo: a
+       assinatura de uma versão do prontuário não pode ocupar o lugar da
+       assinatura de outra. */
+    const signedKey = `signed/${ctx.tenantId}/prontuario/${entry.id}-${hashDoTexto}.pdf`;
     await storage.putObject({ key: signedKey, contentType: "application/pdf" }, signedPdf);
 
-    await withTenant(ctx.tenantId, async (tx) => {
-      await tx.prontuarioEntry.update({
-        where: { id: entry.id },
+    /*
+     * ═════════════════════════════════════════════════════════════════════════
+     * 🔴 A ASSINATURA SÓ POUSA SOBRE O TEXTO QUE ELA ATESTA — e quem decide isso
+     * é o TEXTO, não um relógio (conserto do N4-residual, decisão do dono de
+     * 29/08/2026).
+     *
+     * ☠️ O QUE ESTAVA ERRADO, e por que a resposta não podia ser mais um teto.
+     *
+     * Havia dois relógios respondendo à mesma pergunta: o carimbo da entry
+     * expirava aos 600 s, e a assinatura paga não expirava nunca. Entre 601 s e
+     * 1799 s (o teto dos 30 min da janela de edição) a sequência inteira
+     * completava — o médico corrigia o texto, mandava assinar de novo, e a
+     * assinatura pousava atestando a versão anterior, com UMA cobrança só e
+     * nada financeiro para sinalizar. Esticar o carimbo até 1800 s só moveria a
+     * borda: seria o terceiro relógio da mesma família (N2 → N4 → este).
+     *
+     * A propriedade não fala de tempo. Ela fala de identidade: *o texto que
+     * este PDF atesta ainda é o texto do registro?* A condição abaixo pergunta
+     * isso e nada mais, e é atômica com a gravação — entre ler e gravar não
+     * cabe uma edição, porque ler e gravar são o mesmo `UPDATE`.
+     *
+     * ⚠️ `contentHash` e NÃO `icpSignedAt: null`: o pouso continua idempotente.
+     * Duas abas retomando a MESMA assinatura (o caso `[C2]` do gate) gravam os
+     * mesmos valores e as duas terminam com `ok: true`, que é o comportamento
+     * que a 4.1 existe para dar. Exigir `icpSignedAt: null` transformaria a
+     * segunda aba num falso órfão.
+     */
+    const { count: pousou } = await withTenant(ctx.tenantId, (tx) =>
+      tx.prontuarioEntry.updateMany({
+        where: { id: entry.id, contentHash: hashDoTexto },
         data: {
           signedPdfKey: signedKey,
           signatureId,
@@ -1079,7 +1245,60 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
           /* Mesma razão do campo homônimo em `Document` (lacuna L3). */
           signatureAdapter: adapterEmUso(),
         },
+      }),
+    );
+
+    if (pousou === 0) {
+      /*
+       * 🔴 A ASSINATURA EXISTE, FOI COBRADA, E NÃO PODE SER FINGIDA COMO
+       * INEXISTENTE (mesma família da D75: órfão RECUPERÁVEL × dado perdido).
+       *
+       * O que aconteceu: o texto do prontuário mudou entre a geração deste PDF
+       * e agora. A assinatura é válida — ela atesta um documento que de fato
+       * existiu e foi aprovado —, mas atesta a versão ANTERIOR, e o registro
+       * hoje diz outra coisa. Carimbar a entry com ela seria produzir
+       * exatamente o defeito que este bloco existe para impedir.
+       *
+       * O que fica, e é por isso que o órfão é recuperável:
+       *   • o PDF assinado está no storage, em `signedKey` — chave endereçada
+       *     pelo hash do texto que ele atesta, então ele nunca se confunde com
+       *     a assinatura da versão corrente e nada o sobrescreve;
+       *   • a linha de `SignatureAttempt` continua com o `transactionId`, então
+       *     a cobrança está provada e NUNCA será feita de novo por estes bytes;
+       *   • esta linha de trilha diz os dois hashes — o que a assinatura atesta
+       *     e o que o registro tem agora —, que é o que permite a alguém
+       *     reconstruir o episódio sem adivinhar.
+       *
+       * ⚠️ A correção do médico está a salvo: ela já está gravada na entry. O
+       * que ele perde é a assinatura daquela versão, e ele precisa assinar de
+       * novo o texto novo — que É outro documento e por isso cobra de novo.
+       * ⛔ Não transforme isto em retentativa automática: reassinar sozinho
+       * gastaria a franquia do médico (D58) por uma decisão que é dele.
+       */
+      await registrarAssinaturaOrfa("texto_mudou_antes_de_pousar", {
+        signatureId,
+        /* O SHA dos bytes assinados — a mesma âncora do `prontuario.signed`. */
+        contentHash: sourceSha256,
+        signedPdfKey: signedKey,
       });
+      /*
+       * 🔴 E O FATO ACABA AQUI. Esta assinatura paga NÃO pode mais pousar —
+       * acabamos de recusá-la, e nenhuma execução futura a retoma (os bytes do
+       * texto novo têm outro SHA, logo outra linha de tentativa). Segurar a
+       * entry seria mantê-la travada por 10 minutos afirmando "há assinatura em
+       * voo" sobre um episódio encerrado, que é o custo que o N2 cobrou.
+       */
+      umaAssinaturaPagaPodePousar = false;
+      return {
+        ok: false,
+        error:
+          "O prontuário foi corrigido enquanto esta assinatura estava sendo emitida, " +
+          "então ela não foi aplicada — ela vale para o texto anterior. " +
+          "Confira o texto e assine novamente.",
+      };
+    }
+
+    await withTenant(ctx.tenantId, async (tx) => {
       await tx.auditLog.create({
         data: {
           tenantId: ctx.tenantId,
