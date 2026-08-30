@@ -423,4 +423,54 @@ describe("o PDF que a action envia à assinatura ICP-Brasil carrega o prontuári
     );
   });
 
+  /**
+   * ☠️ N6 — MESMO TEXTO, MESMOS BYTES. É a âncora de idempotência da 4.1.
+   *
+   * `sourceSha256` é o SHA-256 dos bytes do PDF, e a feature 4.1 promete que
+   * *conteúdo igual reaproveita a linha e não cobra de novo*. Se o render
+   * carimbar o relógio, a promessa é falsa: o mesmo texto abre tentativa nova e
+   * gasta outra assinatura ICP-Brasil.
+   *
+   * ⛔ O CASO USA O RENDERIZADOR DE VERDADE, nunca dublê. Um dublê que é função
+   * pura do texto AFIRMA a conclusão (*textos iguais ⇒ PDFs iguais*) e o caso
+   * passaria por construção — foi exatamente assim que o N6 atravessou a trava
+   * escrita para o N4-residual.
+   *
+   * ⚠️ E o tempo entre os dois renders é REAL, não simulado: o defeito estava
+   * na estampa de tempo do `PDFDocument.create()`, então comprimir o intervalo
+   * seria medir a minha bancada. O `/CreationDate` vive num stream comprimido —
+   * por isso a asserção é sobre os BYTES, que é onde a propriedade importa.
+   */
+  it("dois renders do mesmo prontuário, separados no tempo, produzem os MESMOS bytes @spec:AC-4.1.4", async () => {
+    const { renderProntuarioPdf } = await import("@/lib/pdf");
+    const entrada = {
+      clinicName: "Clínica Zyma",
+      patientName: "Maria Silva",
+      content: prontuarioMarcado(),
+      sections: DEFAULT_TEMPLATES[0]!.sections,
+      contentHash: "hash-do-texto",
+      authorName: "Dra. Ana",
+      authorCrm: "CRM/SP 123456",
+      approvedAt: new Date("2026-08-29T12:00:00.000Z"),
+    };
+
+    const primeiro = Buffer.from(await renderProntuarioPdf(entrada));
+    await new Promise((r) => setTimeout(r, 1100));
+    const segundo = Buffer.from(await renderProntuarioPdf(entrada));
+
+    /* ⚠️ ÂNCORA ANTI-VÁCUO: sem ela, um render que devolvesse zero byte
+       passaria — dois vazios são iguais. */
+    expect(primeiro.byteLength).toBeGreaterThan(1000);
+    expect(primeiro.equals(segundo)).toBe(true);
+
+    /* A outra metade do domínio: conteúdo DIFERENTE tem de dar bytes
+       diferentes, senão a "idempotência" seria só um render constante. */
+    const outro = Buffer.from(
+      await renderProntuarioPdf({
+        ...entrada,
+        content: { ...prontuarioMarcado(), queixaPrincipal: "outra queixa" },
+      }),
+    );
+    expect(outro.equals(primeiro)).toBe(false);
+  });
 });

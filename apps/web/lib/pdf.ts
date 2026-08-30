@@ -561,6 +561,35 @@ export async function renderProntuarioPdf(
   const input = prepararCamposDeTexto(entrada, ROTULOS_DO_PRONTUARIO);
 
   const pdf = await PDFDocument.create();
+  /**
+   * ☠️ O RENDER TEM DE SER DETERMINÍSTICO — MESMO TEXTO, MESMOS BYTES (N6).
+   *
+   * O `PDFDocument.create()` carimba `CreationDate` e `ModDate` com o relógio,
+   * num stream de metadados comprimido. Sem fixá-las, dois renders do MESMO
+   * conteúdo separados por um segundo saem com bytes diferentes — medido:
+   * `f370ef003e97` × `82bcd2a2e33c`, `/Length 362` × `361`.
+   *
+   * 🔴 POR QUE ISSO CUSTAVA DINHEIRO: a âncora de idempotência da 4.1 é o
+   * `sourceSha256`, o SHA-256 **destes bytes**. Não-determinismo aqui quebra a
+   * promessa literal da feature — *conteúdo igual reaproveita a linha* — e o
+   * mesmo texto abre uma tentativa nova e **cobra outra assinatura**. O caminho
+   * medido é o texto voltar a uma versão já assinada (T1 → T2 → T1): a chave
+   * guardada em `entry.pdfKey` deixa de bater, o T1 é re-renderizado, e o SHA
+   * sai diferente do que a linha paga guardou.
+   *
+   * `approvedAt` é a escolha certa para a estampa: é um fato do prontuário, já
+   * chega aqui, e não muda entre renders da mesma versão. Usar `new Date()`
+   * fixo por chamada resolveria o sintoma e deixaria a propriedade dependendo
+   * de o chamador lembrar.
+   *
+   * ⚠️ Este bloco vale para o prontuário porque é ele que é renderizado no
+   * momento da assinatura. `renderDocumentPdf` e `renderReceiptPdf` produzem o
+   * artefato na EMISSÃO e a assinatura busca os bytes prontos do storage —
+   * então o não-determinismo deles não alcança a âncora. Se algum dia um deles
+   * passar a ser re-renderizado, precisa do mesmo tratamento.
+   */
+  pdf.setCreationDate(entrada.approvedAt);
+  pdf.setModificationDate(entrada.approvedAt);
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
 
