@@ -12,7 +12,6 @@ import {
   StartSignatureAuthSchema,
   can,
   mensagemSemCreditoNoPsc,
-  type StructuredProntuario,
   type TemplateSection,
 } from "@repo/contracts";
 import {
@@ -821,6 +820,19 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
     ),
   ]);
   if (!entry) return { ok: false, error: "Prontuário não encontrado." };
+  /*
+   * 🔴 SEM CONTEÚDO NÃO SE ASSINA — e a recusa é explícita, não uma exceção
+   * lá adiante.
+   *
+   * `content: null` na fronteira significa UMA coisa: este papel não pode ler
+   * (ver `ClinicalEntry`). Até o achado N5 este caso descia junto com o resto e
+   * o `as StructuredProntuario` o entregava ao renderizador — que lê
+   * `input.content[campo]` e teria estourado em runtime, DEPOIS de o carimbo da
+   * corrida já estar de pé. Recusar aqui é de graça e diz o que houve.
+   */
+  if (!entry.content) {
+    return { ok: false, error: "Seu papel não permite ler o prontuário para assiná-lo." };
+  }
   if (entry.approvedBy !== ctx.userId) {
     return { ok: false, error: "Somente quem aprovou o prontuário pode assiná-lo." };
   }
@@ -1002,7 +1014,13 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
       const pdfBytes = await renderProntuarioPdf({
         clinicName: ctx.clinicName,
         patientName: patient?.name ?? "Paciente",
-        content: entry.content as StructuredProntuario,
+        /* ☠️ SEM `as` (achado N5). O cast afirmava uma forma que o dado não
+           tinha — a fronteira devolvia `{ content: <o prontuário> }` — e era ele
+           que fazia o `check-types` sair 0 sobre um PDF vazio indo à assinatura
+           ICP-Brasil real. Hoje `ClinicalEntry.content` É o prontuário, tipado,
+           e esta linha é conferida pelo compilador. Não recoloque o cast: se ele
+           voltar a ser necessário, é a fronteira que mudou de forma. */
+        content: entry.content,
         sections,
         contentHash: entry.contentHash,
         authorName: user?.name ?? ctx.userName,

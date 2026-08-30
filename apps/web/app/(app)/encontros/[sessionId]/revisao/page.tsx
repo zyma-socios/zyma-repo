@@ -243,7 +243,11 @@ export default async function RevisaoPage({
                 signedAt: entry.signedAt.toISOString(),
                 icpSignedAt: entry.icpSignedAt?.toISOString() ?? null,
                 contentHash: entry.contentHash,
-                content: (entry.content?.content ?? {}) as unknown as StructuredProntuario,
+                /* Era `entry.content?.content` — a COMPENSAÇÃO do embrulho duplo
+                   que o N5 mediu. Esta tela lia certo e o PDF assinado lia
+                   errado, pela mesma fronteira; hoje a fronteira entrega o
+                   prontuário e ninguém compensa nada. */
+                content: entry.content ?? {},
               }
             : null
         }
