@@ -38,6 +38,12 @@ export * from "./permissions";
 export * from "./team";
 export * from "./signature";
 /*
+ * A decisão da franquia de assinaturas (feature 5.1 do ICP) — vizinha do
+ * `signature` de propósito: as frases de recusa e a aritmética das duas
+ * camadas de teto moram juntas, e o `apps/web` só faz a fiação.
+ */
+export * from "./signature-quota";
+/*
  * A copy do clique que não recebe resposta (B446) — vem DEPOIS de `signature`
  * porque deriva duas frases de lá para dentro das uniões de tipo.
  */
