@@ -205,6 +205,22 @@ jobs:
       # manual e vem DEPOIS — está descrito assim em
       # `packages/db/prisma/sql/provision-app-role.sql`.
       #
+      # 🔴 E o `zyma_admin` precisa nascer ANTES do `migrate:deploy` (B470,
+      # decisão do dono em 30/08/2026): várias migrations concedem privilégio a
+      # ele DENTRO de um `IF EXISTS (pg_roles ...)` — num banco descartável em
+      # que o papel não existe ainda, esses grants seriam PULADOS em silêncio e
+      # a suíte do admin quebraria por privilégio faltando, não por defeito de
+      # produto. O bloco espelha o passo 0 de
+      # `packages/db/prisma/sql/grant-admin-write.sql` (BYPASSRLS de propósito:
+      # o painel lê ATRAVÉS dos tenants, D5/D6 — o allowlist de GRANTs é a
+      # parede, aplicado logo abaixo).
+      - name: Criar o papel zyma_admin (sem LOGIN) ANTES das migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 -c \
+            "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_admin') THEN CREATE ROLE zyma_admin NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE; END IF; END \$\$;"
+      #
       # ⛔ `migrate deploy` e nada mais. `db push` e `--shadow-database-url`
       # estão proibidos no repositório (o hook local os barra) porque
       # `--shadow-database-url` autoriza o Prisma a RESETAR o banco apontado —
@@ -242,17 +258,63 @@ jobs:
           echo "tem SUPERUSER ou BYPASSRLS? $PERIGO"
           test "$PERIGO" = "f"
 
-      # ⚠️ `apps/admin` roda SEM `RUN_DB_TESTS`, e isso é deliberado, não
-      # esquecimento. Os dois `.db.test.ts` dele (`ia-auditoria`, `ia-leitura`)
-      # leem ATRAVESSANDO tenants, o que o papel `zyma_app` não faz — em
-      # produção quem os serve é o `zyma_admin` (`grant-admin-write.sql`), um
-      # papel que este job não provisiona. Ligá-los aqui não acenderia defeito
-      # de produto: acenderia o papel errado, que é a armadilha do RLS descrita
-      # no AGENTS.md. Provisionar o `zyma_admin` no CI é decisão do dono e
-      # sprint próprio — fica declarado em vez de suposto.
-      - name: Testes do admin (sem RUN_DB_TESTS — ver a nota acima)
+      # ── O papel do ADMIN (B470 — fechada em 30/08/2026, decisão do dono) ──
+      #
+      # ☠️ POR QUE ISTO DEIXOU DE SER "sprint próprio": o gate
+      # `testar-sistema:discriminacao` do sprint 5 mediu o preço da lacuna —
+      # a mutação da INV-4 no painel (contar por status em vez de
+      # `transactionId`) SOBREVIVIA como o CI rodava (32 verdes, 4 skipped), e
+      # a mortalidade da campanha caía de 81,5% para 70,4%. Toda a fiação de
+      # `business-data-access.ts` do dinheiro de assinaturas tinha rede SÓ na
+      # bancada local.
+      #
+      # O allowlist de GRANTs (a ÚNICA parede de banco de um papel BYPASSRLS)
+      # vem do MESMO arquivo que produção usa — ponteiro, nunca cópia. O papel
+      # já existe (criado antes do migrate:deploy, ver acima), então o passo 0
+      # do arquivo é no-op e o que roda são os GRANTs sobre as tabelas já
+      # migradas.
+      - name: Aplicar o allowlist do zyma_admin (grant-admin-write.sql) e dar LOGIN
         env:
-          RUN_DB_TESTS: ""
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 \
+            -f packages/db/prisma/sql/grant-admin-write.sql
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE zyma_admin LOGIN PASSWORD 'zyma_ci';"
+
+      # ☠️ ÂNCORA DO PROVISIONAMENTO DO ADMIN — o espelho INVERTIDO da do app:
+      # o `zyma_admin` TEM de ter BYPASSRLS (sem ele toda leitura cross-tenant
+      # devolveria ZERO SEM ERRO — a armadilha do RLS — e a suíte "provaria" o
+      # painel sobre um papel que não é o de produção) e NÃO pode ser SUPERUSER
+      # (senão o allowlist de GRANTs deixa de ser parede). As duas metades,
+      # como na âncora do app: o papel CONECTA, e tem a forma certa.
+      - name: Conferir o papel do admin (conecta, BYPASSRLS sim, SUPERUSER não)
+        run: |
+          set -e
+          URL_ADMIN="postgresql://zyma_admin:zyma_ci@localhost:5432/zyma_ci"
+          PAPEL=$(psql "$URL_ADMIN" -At -c "select current_user")
+          echo "conectado como: $PAPEL"
+          test "$PAPEL" = "zyma_admin"
+          BYPASS=$(psql "$URL_ADMIN" -At \
+            -c "select rolbypassrls from pg_roles where rolname = 'zyma_admin'")
+          echo "tem BYPASSRLS? $BYPASS"
+          test "$BYPASS" = "t"
+          SUPER=$(psql "$URL_ADMIN" -At \
+            -c "select rolsuper from pg_roles where rolname = 'zyma_admin'")
+          echo "e SUPERUSER? $SUPER"
+          test "$SUPER" = "f"
+
+      # ✅ 30/08/2026 — `apps/admin` ENTROU com banco (B470). A nota que ficava
+      # aqui ("ligá-los acenderia o papel errado") era verdadeira e morreu pela
+      # raiz: o job agora provisiona o `zyma_admin` com o MESMO allowlist de
+      # produção, e a `DATABASE_URL` deste passo aponta para ele — os três
+      # `.db.test.ts` do admin (`ia-auditoria`, `ia-leitura`,
+      # `assinaturas-consumo`) saem do skip e rodam sob o papel certo. A
+      # `DIRECT_URL` (owner do contêiner) continua sendo o instrumento de
+      # fixture que esses arquivos já usam.
+      - name: Testes do admin (com RUN_DB_TESTS=1 e papel zyma_admin)
+        env:
+          DATABASE_URL: postgresql://zyma_admin:zyma_ci@localhost:5432/zyma_ci
         run: pnpm --filter admin test
 
       - name: Testes do web (com banco)
