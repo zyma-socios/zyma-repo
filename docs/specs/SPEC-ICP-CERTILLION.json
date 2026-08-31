@@ -414,6 +414,64 @@
         "B475 (N8) · B473 (N6, o gerador) · invariantes 4 e 6 · D75"
       ],
       "fronteira_de_migracao": "⚠️ Medido pelo gate `testar-sistema:falhas` (r6): linha paga ANTERIOR ao render determinístico (B473) cuja `pdfKey` esteja deslocada recobraria o mesmo texto UMA vez — o SHA antigo não bate com o render novo. Com a `pdfKey` intacta, ZERO recobrança (retoma o transactionId antigo). População em produção: ZERO — o sprint nunca foi deployado (D60/A6), então a fronteira é teórica aqui e real apenas para quem instalar o código sobre dados pré-existentes de dev. Nada a consertar no código; fica declarado."
+    },
+    {
+      "id": "D85",
+      "titulo": "A tag `@spec:` ganha NAMESPACE de slug — e o sprint 5 é a referência, sem migrar os sprints 1-4",
+      "quando": "2026-08-30",
+      "decisor": "dono (pré-condição do prompt do sprint 5; a B424 estava aberta desde 24/08)",
+      "decisao": "A SPEC passa a declarar `meta.slug: icp-certillion` e os 17 acceptance criteria do sprint 5 são tagueados `@spec:icp-certillion:AC-5.<feature>.<n>`. O `spec_audit` chaveia por slug (fix da B13), então tag legada de outra SPEC não casa mais com estes criteria. ⛔ **Consequência para coder e evaluator**: teste sem o slug NÃO prova criterion do sprint 5. O guard `check-spec-tags.mjs` foi ensinado a enxergar a tag com namespace no commit `141ee77`.",
+      "o_defeito_que_isso_fechou": "☠️ A **B424**: `AC-5.1.1`-`AC-5.1.3` e `AC-5.2.1`-`AC-5.2.7` JÁ eram publicadas pela `SPEC-ASSISTENTE-IA` (sprint 5 dela), com testes tagueados vivendo na MESMA árvore (`apps/web/lib/assistant/**`, `packages/db/**`). Medido por grep no repo inteiro em 30/08. Sem o slug, rodar o `spec_audit` desta SPEC reportaria criteria do controle de custo como **cobertos** por testes que provam ferramentas do assistente — o modo de falha mais caro de um gate: dizer 'coberto' sobre o que ninguém executou.",
+      "por_que_os_sprints_1_a_4_NAO_migram": "⚠️ Decisão explícita, não esquecimento. Retagear os sprints 1-4 significaria reescrever tags em testes já medidos por 26 rodadas de gate contra commits congelados — e o valor de um relatório de gate é ele ter medido a árvore que existia. A B424 **continua viva nos sprints 1-4**, com a mitigação que já tinha: `meta.convencao_de_tag` nomeia os arquivos que pertencem a esta SPEC, e a conferência lá é **POR ARQUIVO**, nunca pelo número que o `spec_audit` imprime.",
+      "o_que_isto_NAO_resolve": "A B424 **não fecha** — ela fica resolvida SÓ para o sprint 5. O escopo maior (dar namespace às tags das outras SPECs, ou fazer o `spec_audit` filtrar por SPEC) segue sem decisão, e é sprint próprio. A regra que sai daqui para frente está no 'Não repetir' do `AGENTS.md`: **tag `@spec:` nova nasce COM slug**.",
+      "afeta": [
+        "docs/specs/SPEC-ICP-CERTILLION.json (`meta.slug`, as 17 tags do sprint 5)",
+        "scripts/check-spec-tags.mjs (`141ee77`)",
+        "B424 (resolvida só aqui) · B13 (o fix do spec_audit que torna isto possível)"
+      ]
+    },
+    {
+      "id": "D86",
+      "titulo": "A INV-1 vira garantia de SERVIDOR — o portão reavalia `podeAssinar(1)` no instante do ato cobrado, e LANÇA em vez de devolver `false`",
+      "quando": "2026-08-30",
+      "decisor": "dono decidiu a garantia de servidor (achado S1 do `verificar-seguranca`); o coder escolheu a forma e o dono validou o desvio",
+      "decisao": "`portaoDeCobranca` (`apps/web/lib/actions/signature.ts:221`) passa a compor DUAS recusas dentro do `antesDeCobrar` da orquestração: o rate limit por minuto e, depois dele, `await podeAssinar(1)`. A reavaliação é **por ATO (`1`), não por lote** — o painel já recusou o lote que não cabe inteiro (INV-3); este é a última linha de defesa, no menor delta possível. Serializar a contagem com o ato cobrado fecha de quebra a janela de concorrência do disjuntor global (S3 do mesmo gate) para o tamanho de UM ato.",
+      "o_defeito_que_isso_fechou": "☠️ **A INV-1 só valia para quem entrava pela UI.** `podeAssinar(lote)` no painel é UX — server action invocável por qualquer cliente autenticado. Um médico que chamasse `signDocument` direto, com o teto já tomado, **era cobrado assim mesmo**: assinatura ICP-Brasil real, paga e irreversível acima do teto. Medido pelo gate `verificar-seguranca` (r1, achado S1 🟡) e provado no servidor pelos testes de `f12cd3f` (a action direta e a corrida na borda).",
+      "o_desvio_validado_lanca_em_vez_de_devolver_false": "⚠️ O contrato do `antesDeCobrar` é `() => Promise<boolean>`, e a recusa de franquia **quebra esse contrato de propósito**: ela sobe uma `SignatureQuotaExceededError`. **A razão é a FRASE, e ela é de produto.** Um `false` deste portão vira `SignatureRateLimitedError` na orquestração — *\"aguarde alguns minutos e assine de novo\"* — que é **mentira para quem estourou o teto**: esperar não muda o teto do mês. Lançar preserva a frase que `podeAssinar` já escolheu (teto de plano → amplie o plano; teto global → não há upgrade que resolva). É a classe da B432/D68 outra vez: a classe da frase de erro se decide pela **consequência de repetir**.",
+      "o_que_isto_NAO_e": "⛔ Não substitui o rate limit e não é redundância com ele (Q5): um é anti-abuso por minuto, o outro é franquia por mês. Os dois compõem, nessa ordem.",
+      "afeta": [
+        "apps/web/lib/actions/signature.ts (`portaoDeCobranca`, os 2 call-sites de `antesDeCobrar`)",
+        "apps/web/lib/signature-quota.ts (`podeAssinar`)",
+        "INV-1 · INV-3 · achados S1 e S3 do `verificar-seguranca` · commits `7febbb7` (garantia) e `f12cd3f` (provas)"
+      ]
+    },
+    {
+      "id": "D87",
+      "titulo": "O custo estimado é `volume × preço da faixa`, SEM a franquia como piso mensal",
+      "quando": "2026-08-30",
+      "decisor": "coder propôs a leitura; **dono confirmou** em 30/08",
+      "decisao": "`custoEstimadoCentavos` (`packages/contracts/src/certillion-preco.ts`) multiplica o volume pelo preço unitário da faixa e **não soma a franquia impressa na proposta**. A franquia continua **exibida** na tabela de faixas, como veio da proposta — o painel mostra o número do fornecedor sem convertê-lo em conta.",
+      "por_que": "A proposta da Certillion traz **dois textos que apontam para modelos diferentes**: as faixas com 'franquia' (Essencial R$325, Profissional R$1.191,67, Empresarial R$4.080,56) e a frase final *\"Pós-pago, sem franquia mínima\"*. Não dá para satisfazer os dois. Venceu o **\"pós-pago, sem franquia mínima\"** por ser a frase que fala do REGIME de cobrança, enquanto a franquia aparece como atributo de faixa.",
+      "o_que_muda_se_o_palpite_estiver_errado": "⚠️ **Se a fatura real aplicar a franquia como piso mensal, a estimativa fica ABAIXO da fatura nos meses de POUCO volume** — exatamente os meses de hoje (volume real: zero, o épico nunca foi deployado). O erro é limitado e tem endereço único: o conserto é **UMA função** (`custoEstimadoCentavos`), não uma caça pela base. É por isso que a decisão é barata de reverter e por isso ela pôde ser tomada sem o contrato de produção na mão.",
+      "a_protecao_que_acompanha": "Todo número derivado daqui é rotulado **ESTIMATIVA** com a data da proposta ao lado (`DATA_DA_PROPOSTA_CERTILLION = \"proposta de agosto/2026\"`, AC-5.2.6) — a régua do admin proíbe número que parece exato e não é. ⚠️ O mês e não o dia: 20/08/2026 é a data do e-mail das credenciais, não necessariamente a da proposta, e escrever um dia que ninguém confirmou seria precisão inventada. As outras duas interpretações declaradas no mesmo cabeçalho: **KB/MB em base 1024** e **excedente por MB INICIADO** (`ceil` — na dúvida a estimativa erra para CIMA, porque teto estimado abaixo da fatura real é o defeito que este painel existe para evitar).",
+      "afeta": [
+        "packages/contracts/src/certillion-preco.ts (constante única, commit `c934772`)",
+        "apps/admin `/financeiro/assinaturas` (feature 5.2) · AC-5.2.5 · AC-5.2.6"
+      ]
+    },
+    {
+      "id": "D88",
+      "titulo": "O job de testes do CI provisiona o `zyma_admin` e liga o banco do `apps/admin` — a B470 fecha",
+      "quando": "2026-08-30",
+      "decisor": "dono autorizou (mesma classe da D83, que ligou o banco do web)",
+      "decisao": "O job `testes` do `.github/workflows/ci.yml` passa a criar o papel `zyma_admin` **ANTES** do `migrate:deploy` (as migrations concedem privilégio a ele dentro de `IF EXISTS (pg_roles ...)`: criado depois, os grants seriam pulados **em silêncio**), aplica o allowlist a partir do **MESMO** `packages/db/prisma/sql/grant-admin-write.sql` de produção (ponteiro, nunca cópia), dá LOGIN com senha de contêiner efêmero e confere a **âncora invertida** da do app — conecta, `BYPASSRLS` **sim** (sem ele a leitura cross-tenant devolveria ZERO sem erro), `SUPERUSER` **não**. O passo do admin roda com `RUN_DB_TESTS=1` e a `DATABASE_URL` do `zyma_admin`; os três `.db.test.ts` dele saem do `skip`. Commit `079c5c0`.",
+      "a_evidencia_que_moveu_o_dono": "O gate `testar-sistema:discriminacao` do sprint 5 mediu a MESMA campanha de dois jeitos: **70,4% de mortalidade como o CI rodava** contra **81,5% com a flag ligada**. A diferença não é estatística — **a mutação da INV-4 no painel sobrevivia** do jeito do CI, com toda a fiação de `business-data-access.ts` do dinheiro de assinaturas sem rede nenhuma em PR.",
+      "o_que_este_conserto_NAO_prova": "⚠️ **O yml tem ZERO runs.** Nada foi empurrado ao origin, então a sintaxe foi validada por parser local e a prova real fica para o primeiro push — **olhe o run antes de confiar nele**, a mesma regra da estreia do banco de CI (D83). Um workflow que nunca rodou é intenção, não cobertura.",
+      "o_que_continua_fora": "⛔ O `lint` de `packages/db` segue fora do CI e continua **sem decisão** — ele roda `check-app-write-grants.mts` contra um banco REAL, o que exige um banco com os grants de produção e não um contêiner recém-migrado (a metade que a D83 deixou aberta, B425).",
+      "afeta": [
+        "`.github/workflows/ci.yml` (job `testes`) · `docs/CI-CD.md`",
+        "B470 (corrigido, NÃO verificado — zero runs) · D83 (o padrão que este seguiu) · B425 (segue pela metade)"
+      ]
     }
   ],
   "stack": [
