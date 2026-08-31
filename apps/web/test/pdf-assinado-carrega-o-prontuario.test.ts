@@ -200,6 +200,11 @@ async function montarBancada(content: unknown): Promise<Bancada> {
       },
     },
     signatureAttempt: {
+      /* A contagem da franquia (5.1, portão de servidor do S1): consumo do
+         dublê = linhas com `transactionId`, longe de qualquer teto (fuga de
+         dev + hard cap default) — o portão roda e nunca barra esta bancada. */
+      count: async () =>
+        [...tentativas.values()].filter((l) => l.transactionId !== null).length,
       upsert: async ({
         create,
         update,
@@ -284,7 +289,12 @@ async function montarBancada(content: unknown): Promise<Bancada> {
 
   vi.doMock("@repo/db", () => ({
     withTenant: async (_t: string, fn: (c: unknown) => unknown) => fn(tx),
-    prisma: { user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) } },
+    prisma: {
+      user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) },
+      /* A view global da franquia (S1): instalação sem consumo — o disjuntor
+         fica folgado e o portão de servidor passa. */
+      $queryRaw: async () => [{ assinaturas: 0n }],
+    },
     Prisma: { DbNull: Symbol("DbNull") },
   }));
 
