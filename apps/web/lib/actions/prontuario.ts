@@ -19,7 +19,17 @@ import {
   composeAnamnese,
   mergeIntoStructured,
   prontuarioLock,
+  travaDaAssinatura,
 } from "@repo/core";
+/* ⛔ A CONSTANTE, e não uma cópia dela — e desde 29/08/2026 ela é a da TRAVA,
+   não a do deadline (achado N2).
+   `TRAVA_DA_EDICAO_MS` é alias de `TRAVA_DO_ATO_COBRADO_MS`: enquanto a
+   assinatura puder pousar, o texto não se edita. O valor anterior aqui era o
+   `SIGNATURE_TIMEOUT_MS` (120 s), que é quanto o NOSSO lado espera antes de
+   devolver erro — e desistir de ESPERAR não é desistir da OPERAÇÃO. Os dois
+   números discordavam por 8 minutos, e nessa janela a edição era aceita com o
+   PDF ainda em voo. A razão longa mora no docblock de `TRAVA_DA_EDICAO_MS`. */
+import { TRAVA_DA_EDICAO_MS } from "@/lib/trava-da-assinatura";
 import { requireAppContext, type AppContext } from "@/lib/app-context";
 import {
   CLINICAL_ACCESS_METADATA_ONLY,
@@ -206,6 +216,43 @@ export async function editEntryWithinWindow(
   if (!loaded) return { ok: false, error: "Prontuário não encontrado." };
   const notAuthor = denyIfNotAuthor(loaded.session, ctx);
   if (notAuthor) return { ok: false, error: notAuthor };
+
+  /*
+   * 🔴 A TRAVA DA CORRIDA (lacuna L1) — ANTES da trava dos 30 minutos, e a
+   * ordem importa.
+   *
+   * As duas recusam, mas dizem coisas diferentes e a segunda seria uma
+   * MENTIRA aqui: dentro da janela de 30 min, `prontuarioLock` responde "pode
+   * editar" — e é exatamente durante essa janela que o médico clica em
+   * assinar. Deixar a trava da assinatura por último faria a edição passar
+   * pelo caminho feliz enquanto o PDF está em voo para o provedor.
+   *
+   * ☠️ O que está em jogo: o PDF enviado atesta o conteúdo daquele instante.
+   * Salvar por cima produz assinatura ICP-Brasil válida sobre um texto que não
+   * é mais o registro — e ela não se reescreve (invariante 6), não se apaga
+   * (invariante 4) e não tem backfill (D56).
+   *
+   * ⚠️ `travaDaAssinatura` e não `if (signingStartedAt)`: carimbo velho é entry
+   * ABANDONADA, não travada. O processo que o gravou pode ter morrido, e um
+   * predicado que só olhasse a presença do campo deixaria o prontuário preso
+   * para sempre, sem nada nos logs.
+   */
+  const assinatura = travaDaAssinatura({
+    signingStartedAt: loaded.entry.signingStartedAt,
+    now: new Date(),
+    timeoutMs: TRAVA_DA_EDICAO_MS,
+  });
+  if (assinatura.travada) {
+    return {
+      ok: false,
+      /* Frase de PRODUTO: diz o que está acontecendo, o que fazer e por que a
+         espera é curta. "Erro ao salvar" mandaria o médico repetir o gesto. */
+      error:
+        "Este prontuário está sendo assinado digitalmente agora. " +
+        "Aguarde a assinatura terminar para salvar a correção — " +
+        "o texto assinado precisa ser o mesmo que está no registro.",
+    };
+  }
 
   const lock = prontuarioLock(
     { signedAt: loaded.entry.signedAt, icpSignedAt: loaded.entry.icpSignedAt },

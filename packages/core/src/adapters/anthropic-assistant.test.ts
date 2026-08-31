@@ -99,7 +99,7 @@ function corpo(fetchSpy: ReturnType<typeof vi.fn>, indice = 0): Record<string, u
 }
 
 describe("payload da Anthropic", () => {
-  it("tool_choice auto, strict nas ferramentas, sem thinking e sem effort @spec:AC-1.3.2", async () => {
+  it("tool_choice auto, strict nas ferramentas, sem thinking e sem effort @spec:AC-1.3.2 @spec:AC-8.1.4", async () => {
     const { adapter, fetchSpy } = comFetch(resposta(turnoDeTexto("4 consultas")));
     await adapter.converse({ system: "prefixo", messages: MENSAGENS, tools: TOOLS });
 
@@ -120,6 +120,87 @@ describe("payload da Anthropic", () => {
     expect(JSON.stringify(body)).not.toMatch(/"(thinking|effort|budget_tokens)"/);
 
     expect(body.model).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+  });
+
+  /*
+   * ☠️ O BURACO QUE A TAG HERDADA NÃO COBRE: A SEGUNDA CHAMADA.
+   *
+   * O caso acima confere UM `fetch`. Mas `converse` chama `callOnce` DUAS vezes
+   * quando a primeira resposta é ilegível (`invalid_response`), e o retry é
+   * exatamente o lugar onde alguém, um dia, vai querer "pedir com mais esforço"
+   * — que aqui significa acrescentar `effort` e receber um 400 do Haiku 4.5, na
+   * segunda tentativa, só em produção, só quando o provedor devolver lixo.
+   *
+   * ⚠️ Esta é a razão de o `AC-8.1.4` ganhar caso PRÓPRIO em vez de só herdar a
+   * tag do `AC-1.3.2`: a trava `check-spec-tags` valida que a tag EXISTE, não
+   * que ela cobre (B414). Herdar sem olhar teria deixado o retry sem rede.
+   */
+  it("🔴 nem no RETRY o payload ganha effort ou thinking @spec:AC-8.1.4", async () => {
+    // Primeira resposta ilegível (sem blocos) força o único retry do adapter.
+    const { adapter, fetchSpy } = comFetch(
+      resposta({ ...turnoDeTexto("x"), content: [] }),
+      resposta(turnoDeTexto("4 consultas")),
+    );
+
+    await adapter.converse({
+      system: "prefixo congelado",
+      messages: MENSAGENS,
+      tools: TOOLS,
+      maxOutputTokens: 512,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    for (const indice of [0, 1]) {
+      const body = corpo(fetchSpy, indice);
+      expect(Object.keys(body), `chamada ${indice}`).not.toContain("thinking");
+      expect(Object.keys(body), `chamada ${indice}`).not.toContain("effort");
+      expect(JSON.stringify(body), `chamada ${indice}`).not.toMatch(
+        /"(thinking|effort|budget_tokens)"/,
+      );
+      expect(body.model, `chamada ${indice}`).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+    }
+  });
+
+  /*
+   * ⚠️ A CONTAGEM VAI PARA `/count_tokens` COM O MESMO CORPO DA CHAMADA PAGA.
+   *
+   * O valor do script de medição depende disto: se `contarTokensDeEntrada`
+   * montasse um corpo próprio, ele mediria uma requisição que ninguém envia — e
+   * o número iria para o relatório do gate como se fosse o prefixo real.
+   */
+  it("contarTokensDeEntrada usa o endpoint gratuito e o MESMO corpo @spec:AC-8.1.2", async () => {
+    const { adapter, fetchSpy } = comFetch(resposta({ input_tokens: 10_771 }));
+
+    const tokens = await adapter.contarTokensDeEntrada({
+      system: "prefixo congelado",
+      messages: MENSAGENS,
+      tools: TOOLS,
+    });
+
+    expect(tokens).toBe(10_771);
+    expect(String((fetchSpy.mock.calls as unknown as unknown[][])[0]![0])).toContain(
+      "/count_tokens",
+    );
+
+    const body = corpo(fetchSpy);
+    // O mesmo prefixo da chamada paga: blocos de system com cache_control no
+    // último, e as ferramentas traduzidas pela função de produção.
+    const blocos = body.system as { cache_control?: unknown }[];
+    expect(blocos[blocos.length - 1]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools).toHaveLength(TOOLS.length);
+    expect(body.model).toBe(ANTHROPIC_ASSISTANT_DEFAULT_MODEL);
+    // ⛔ Contar não gera: `max_tokens` não faz parte deste corpo.
+    expect(Object.keys(body)).not.toContain("max_tokens");
+  });
+
+  /*
+   * ⚠️ O MODELO DESTE SPRINT, NOMEADO. O default do adapter é resolvido por
+   * `options.model ?? ASSISTANT_ANTHROPIC_MODEL ?? DEFAULT`, e o critério fala
+   * do Haiku 4.5 — que é quem recusa `effort`. Amarrar a constante ao literal
+   * faz a troca do alvo pago chegar vermelha aqui em vez de chegar na fatura.
+   */
+  it("o alvo pago da D114 é o `claude-haiku-4-5` @spec:AC-8.1.4", () => {
+    expect(ANTHROPIC_ASSISTANT_DEFAULT_MODEL).toBe("claude-haiku-4-5");
   });
 
   it("cache_control no ÚLTIMO bloco do system, e só nele @spec:AC-1.3.2", async () => {
@@ -258,6 +339,80 @@ describe("sabotagem do provedor", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it("400 de CONTEXTO ESTOURADO vira `context_too_long`, não `unavailable` @spec:P6", async () => {
+    /*
+     * `unavailable` significa "tente de novo"; contexto estourado é o oposto —
+     * o mesmo payload falha de novo, e a queda automática da D128 gastaria uma
+     * segunda chamada PAGA no outro provedor para descobrir.
+     *
+     * A frase é a real da Anthropic. Resolve o `P6` (dono, 20/08/2026).
+     */
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: "prompt is too long: 250000 tokens > 200000 maximum",
+          },
+        },
+        400,
+      ),
+    );
+    const erro = await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e);
+
+    expect(erro).toBeInstanceOf(AssistantError);
+    expect((erro as AssistantError).reason).toBe("context_too_long");
+  });
+
+  it("☠️ e o 400 que ECOA o payload continua sem vazar nada @spec:AC-4.2.7", async () => {
+    /*
+     * A outra metade do `P6`: para classificar, o tradutor passou a LER
+     * `error.message` — e a mensagem de um 400 da Anthropic pode citar o
+     * conteúdo do request, que aqui carrega nome de paciente. Inspecionar é
+     * permitido; carregar adiante não é (invariante 5).
+     *
+     * ⚠️ Varre o erro SERIALIZADO com a cadeia de `cause`, porque é assim que o
+     * Sentry o manda — e foi por dentro do `cause` que o vazamento quase
+     * escapou no sprint 1.
+     */
+    const NOME = "Maria Aparecida da Silva";
+    const { adapter } = comFetch(
+      resposta(
+        {
+          type: "error",
+          error: {
+            type: "invalid_request_error",
+            message: `messages.0.content: ${NOME}, CPF 000.000.000-00 is not valid`,
+          },
+        },
+        400,
+      ),
+    );
+    const erro = (await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e)) as AssistantError;
+
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
+
+    const serializado = JSON.stringify({
+      message: erro.message,
+      cause: erro.cause,
+      stack: erro.stack,
+      todo: erro,
+    });
+    expect(serializado).not.toContain(NOME);
+    expect(serializado).not.toContain("CPF");
+  });
+
   it("JSON quebrado: UM retry e depois erro tipado @spec:AC-1.3.5", async () => {
     const { adapter, fetchSpy } = comFetch(
       resposta("{isto não é json"),
@@ -351,7 +506,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
     expect(erro.message).toContain("400");
     expect(erro.message).not.toContain("Maria Silva");
     expect(erro.message).not.toContain("123.456.789-00");
@@ -429,5 +590,85 @@ describe("consumo medido por chamada", () => {
       cacheWriteTokens: 0,
       cacheReadTokens: 90,
     });
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * B411 — chamada REJEITADA também vira `tool_use`
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+describe("chamada com argumento reprovado não some do histórico (B411)", () => {
+  it("☠️ o `tool_use` da chamada rejeitada VAI, senão o `tool_result` fica órfão @spec:AC-1.3.4", () => {
+    /*
+     * O bug matava a conversa com 400: "unexpected tool_use_id found in
+     * tool_result blocks". O laço EXECUTA a chamada reprovada de propósito
+     * (AC-1.3.4, para o modelo corrigir), então o resultado dela vai junto — e
+     * sem o `tool_use` correspondente a API recusa o request inteiro.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_1",
+            name: "resumo_financeiro",
+            args: { periodo: "agosto" },
+            error: { code: "invalid_args", message: "período fora do formato" },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "toolu_1",
+        name: "resumo_financeiro",
+        result: { ok: false, error: "período fora do formato" },
+      },
+    ]);
+
+    const assistente = saida.find((m) => m.role === "assistant");
+    expect(assistente, "a mensagem do assistente sumia inteira").toBeDefined();
+    const blocos = assistente!.content as { type: string; id?: string }[];
+    expect(blocos.some((b) => b.type === "tool_use" && b.id === "toolu_1")).toBe(true);
+  });
+
+  it("☠️ e com o turno SEM TEXTO a mensagem não pode sumir — era o que acontecia @spec:AC-1.3.4", () => {
+    /*
+     * A trava de servidor da 4.4 fez o turno de ferramenta não ter texto. Com o
+     * único bloco pulado, `content.length` dava 0 e a mensagem inteira era
+     * descartada: o request saía com `user`, `user`, `user` e nenhum
+     * `assistant`. Foi assim que apareceu no espião do 400.
+     */
+    const saida = toAnthropicMessages([
+      { role: "user", content: "Como está o mês?" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "toolu_2",
+            name: "resumo_financeiro",
+            args: null,
+            error: { code: "invalid_args", message: "faltou período" },
+          },
+        ],
+      },
+    ]);
+    expect(saida.filter((m) => m.role === "assistant")).toHaveLength(1);
+  });
+
+  it("argumento reprovado que NÃO é objeto vira `{}` — não troca um 400 por outro @spec:AC-1.3.4", () => {
+    const saida = toAnthropicMessages([
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: "t", name: "x", args: "isto é uma string", error: { code: "invalid_args", message: "m" } },
+        ],
+      },
+    ]);
+    const bloco = (saida[0]!.content as { input: unknown }[])[0]!;
+    expect(bloco.input).toEqual({});
   });
 });

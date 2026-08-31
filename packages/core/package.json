@@ -15,7 +15,8 @@
     "lint": "eslint . --max-warnings 0",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "certillion:smoke": "node --import tsx scripts/certillion-smoke.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104",
@@ -32,6 +33,7 @@
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.15.3",
     "eslint": "^9.39.1",
+    "tsx": "^4",
     "typescript": "5.9.2",
     "vitest": "^3"
   }

@@ -125,16 +125,51 @@ describe("os buracos que a revisão encontrou", () => {
     expect(out.contexts!.trace).toEqual({ trace_id: "abc123", span_id: "def456" });
   });
 
-  it("transaction e span têm as PRÓPRIAS saídas — beforeSend não as cobre", () => {
+  it("🔒 as TRÊS saídas de `baseSentryOptions` varrem — identidade em qualquer uma reprova", () => {
     /*
-     * O SDK aplica `beforeSend` só em evento de ERRO. Sem
-     * `beforeSendTransaction`/`beforeSendSpan`, todo evento de tracing saía
-     * sem varredura — e é no tracing que a URL completa viaja.
+     * ☠️ ACHADO V1 do gate `verificar-seguranca:full`, 4ª rodada. Aqui estava:
+     *
+     *     expect(opts.beforeSendTransaction).toBeTypeOf("function");
+     *     expect(opts.beforeSendSpan).toBeTypeOf("function");
+     *
+     * `toBeTypeOf("function")` é satisfeito pela FUNÇÃO IDENTIDADE. O gate
+     * trocou as duas fiações por `(e) => e` e mediu: `@repo/core` 949, `web`
+     * 1116, `admin` 1313 — **zero falha**. A trava guardava a existência de uma
+     * função, e a decisão que importa é QUAL função está pendurada em cada
+     * gancho.
+     *
+     * 🔴 E o canal desligado por essa mutação é o que o gate fotografou servindo:
+     * o envelope que carregava `/verificar/{protocolo}` é uma **transação**, não
+     * um erro. Ele não passa por `beforeSend` — passa por estes dois.
+     *
+     * ✅ A propriedade: PII entregue a cada uma das três saídas sai redigida.
+     * Nenhuma asserção cita o nome da função que faz a varredura, então trocar
+     * `scrubSentryEvent` por outra implementação correta continua verde; trocar
+     * por identidade — ou desligar um dos três ganchos — reprova.
      */
     const opts = baseSentryOptions({});
-    expect(opts.beforeSendTransaction).toBeTypeOf("function");
-    expect(opts.beforeSendSpan).toBeTypeOf("function");
+    const SUJO = "maria@clinica.com.br cpf 123.456.789-01";
 
+    const doErro = opts.beforeSend({ message: `erro: ${SUJO}` });
+    expect(JSON.stringify(doErro), "`beforeSend` não varreu").not.toContain("maria@");
+
+    const daTransacao = opts.beforeSendTransaction({
+      transaction: "/pacientes",
+      request: { url: `https://app.zyma/pacientes?q=${encodeURIComponent(SUJO)}` },
+      breadcrumbs: [{ message: `busca por ${SUJO}` }],
+    });
+    expect(JSON.stringify(daTransacao), "`beforeSendTransaction` não varreu").not.toContain(
+      "maria",
+    );
+
+    const doSpan = opts.beforeSendSpan({
+      description: `GET /pacientes ${SUJO}`,
+      data: { "url.full": `https://app.zyma/pacientes?q=${encodeURIComponent(SUJO)}` },
+    });
+    expect(JSON.stringify(doSpan), "`beforeSendSpan` não varreu").not.toContain("maria");
+  });
+
+  it("o span perde cabeçalho e query, e mantém o que serve para operar", () => {
     const span = scrubSentrySpan({
       description: "GET /pacientes",
       data: {

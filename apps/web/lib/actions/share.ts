@@ -35,7 +35,15 @@ const onlyDigits = (v: string) => v.replace(/\D/g, "");
 
 export async function createShareLink(
   input: unknown,
-): Promise<ActionResult<{ url: string; code: string | null; linkId: string }>> {
+): Promise<
+  ActionResult<{
+    url: string;
+    code: string | null;
+    linkId: string;
+    /** Algum documento deste share foi assinado pelo mock — avise o médico. */
+    temDocumentoSemValidade: boolean;
+  }>
+> {
   const ctx = await requireAppContext();
   if (!can(ctx.memberRole, "share", "create")) {
     return { ok: false, error: "Somente profissionais de saúde compartilham o prontuário." };
@@ -120,8 +128,43 @@ export async function createShareLink(
     }),
   );
 
+  /*
+   * 🔴 "Avisar ANTES" — caso alternativo da feature 2.2 do sprint 2 da
+   * SPEC-ICP-CERTILLION, e o "antes" é a palavra que importa.
+   *
+   * O share serve o PDF ASSINADO (`signedPdfKey ?? pdfKey`). Se a assinatura
+   * saiu do mock, o médico está prestes a mandar ao paciente um papel com
+   * tarja de teste — e sem este aviso ele descobre pelo paciente, ou pela
+   * farmácia. O link JÁ existe quando isto retorna: é aviso, não bloqueio,
+   * porque compartilhar documento de teste é legítimo enquanto o produto
+   * inteiro está em teste. O que não é legítimo é fazê-lo sem saber.
+   *
+   * ⚠️ Consulta PRÓPRIA e não reaproveitada do `owned` acima: aquela busca é
+   * de autorização (o paciente é desta clínica?) e responder as duas
+   * perguntas com uma query faria a próxima mudança numa quebrar a outra.
+   */
+  const temDocumentoSemValidade = await withTenant(ctx.tenantId, async (tx) => {
+    const n = await tx.document.count({
+      where: {
+        patientId,
+        signedPdfKey: { not: null },
+        signatureAdapter: "mock",
+        ...(scope === "PRONTUARIO" && entryId ? { entryId } : {}),
+      },
+    });
+    return n > 0;
+  });
+
   const base = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  return { ok: true, data: { url: `${base}/p/${token}`, code, linkId: link.id } };
+  return {
+    ok: true,
+    data: {
+      url: `${base}/p/${token}`,
+      code,
+      linkId: link.id,
+      temDocumentoSemValidade,
+    },
+  };
 }
 
 export async function revokeShareLink(linkId: string): Promise<ActionResult> {
@@ -159,7 +202,13 @@ export interface SharedContent {
   clinicName: string;
   scope: ShareScope;
   expiresAt: string;
-  documents: { title: string; kind: DocumentKind; url: string }[];
+  documents: {
+    title: string;
+    kind: DocumentKind;
+    url: string;
+    /** Assinado pelo mock: o arquivo NÃO tem validade jurídica. */
+    semValidade: boolean;
+  }[];
   orientacoes: string | null;
   prontuario: StructuredProntuario | null;
 }
@@ -236,6 +285,23 @@ export async function validateShareAccess(
         kind: d.kind,
         // Épico 5: o paciente recebe a versão ASSINADA quando ela existir.
         url: (await storage.getDownloadUrl(d.signedPdfKey ?? d.pdfKey, 600)).url,
+        /*
+         * 🔴 O share serve o ASSINADO, e um assinado por mock não vale nada
+         * (sprint 2 da SPEC-ICP-CERTILLION, caso alternativo da 2.2).
+         *
+         * Quem abre esta página é o PACIENTE — a pessoa com menos condição de
+         * saber que aquele PDF é de teste, e a que levaria o papel à farmácia.
+         * O PDF já sai com a tarja, mas a tarja está DENTRO do arquivo: quem
+         * só olha a lista de links não vê nada.
+         *
+         * ⚠️ Lê a COLUNA e nunca a env: um documento assinado pelo mock
+         * durante o beta continua marcado depois de a Certillion real entrar.
+         * `null` (anterior à migration do sprint 2) é "não sabemos" e NÃO
+         * marca — marcar por suposição carimbaria o acervo inteiro.
+         */
+        semValidade:
+          !!d.signedPdfKey &&
+          (d as { signatureAdapter?: string | null }).signatureAdapter === "mock",
       })),
     );
 

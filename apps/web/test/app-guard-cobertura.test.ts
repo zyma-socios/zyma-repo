@@ -177,6 +177,43 @@ describe("as TRÊS portas tratam TODOS os bloqueios", () => {
     }
   });
 
+  /**
+   * ☠️ B351c — A DECISÃO DO FEED PASSA A SER AFIRMADA PELO VALOR.
+   *
+   * O caso acima afirma que a coluna EXISTE e que tem prosa. O `evaluator` do
+   * sprint 15 mostrou o que isso não cobre: inverter a decisão de "clínica
+   * suspensa" para `feed: "BLOQUEIA — …"` mantém a string, mantém o tamanho,
+   * mantém o `toBeTruthy` — e deixa a suíte inteira do `apps/web` **445/445
+   * verde** com a afirmação da tabela virada do avesso.
+   *
+   * Presença não é decisão. Aqui a decisão tem vocabulário: toda linha começa
+   * com `passa` ou `bloqueia`, e a de clínica suspensa é `passa` por escolha
+   * declarada (D66) — o feed não tem PHI, não consome IA nem ASR, e é a agenda
+   * que a clínica já tinha.
+   *
+   * ⚠️ Isto NÃO trava o runtime do feed: continua sendo uma tabela de decisões,
+   * e o que ela guarda é a decisão. O que mudou é que agora ela guarda o QUE foi
+   * decidido, e não só que alguém escreveu alguma coisa.
+   */
+  it("e a decisão do feed é afirmada pelo VALOR, não pela presença (B351c)", () => {
+    for (const b of BLOQUEIOS) {
+      expect(
+        b.feed,
+        `bloqueio "${b.nome}": a resposta do feed precisa COMEÇAR por "passa" ou ` +
+          `"bloqueia" — prosa livre esconde a decisão`,
+      ).toMatch(/^(passa|bloqueia)\b/);
+    }
+
+    const suspensa = BLOQUEIOS.find((b) => b.nome === "clínica suspensa");
+    expect(suspensa, "a linha de clínica suspensa sumiu da tabela").toBeTruthy();
+    /*
+     * A asserção literal da mutação do evaluator. Se um dia a decisão MUDAR,
+     * este caso reprova — e é isso que se quer: mudar o acesso da agenda de uma
+     * clínica suspensa é decisão de produto (D66), não refatoração.
+     */
+    expect(suspensa!.feed).toMatch(/^passa\b/);
+  });
+
   for (const b of BLOQUEIOS.filter((x) => x.api !== null)) {
     it(`${b.nome} (${b.origem}) — a porta de PÁGINAS barra`, async () => {
       b.aplicar();

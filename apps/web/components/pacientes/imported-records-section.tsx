@@ -4,7 +4,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, ImageIcon, Paperclip } from "lucide-react";
 import { toast } from "sonner";
-import type { ImportedRecordState, StructuredProntuario } from "@repo/contracts";
+import {
+  ACAO_SEM_CONFIRMACAO,
+  ALTERACAO_SEM_CONFIRMACAO,
+  type ImportedRecordState,
+  type StructuredProntuario,
+} from "@repo/contracts";
 import { Badge } from "@repo/ui/badge";
 import { Button } from "@repo/ui/button";
 import {
@@ -20,6 +25,7 @@ import { Label } from "@repo/ui/label";
 import { Skeleton } from "@repo/ui/skeleton";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { finalizeImportedRecord, presignImportedUpload } from "@/lib/actions/imported-records";
+import { chamarAction } from "@/lib/chamar-action";
 import { ImportedRecordBadge } from "./imported-record-badge";
 import {
   ImportedRecordReview,
@@ -228,6 +234,11 @@ function UploadImportedRecordDialog({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    /* ☠️ A trava era PINTURA: o `Button` do DS neutraliza o `onClick` quando
+       `loading`, mas este é `type="submit"` e o formulário submetia assim mesmo —
+       o achado do `share-access` da fatia 4c, com seis membros nesta fatia. Aqui
+       o segundo envio custa um registro duplicado E uma franquia de IA. */
+    if (pending) return;
     if (title.trim().length === 0) {
       toast.error("Dê um título ao registro.");
       return;
@@ -243,40 +254,94 @@ function UploadImportedRecordDialog({
       return;
     }
     setPending(true);
+    /*
+     * ☠️ O `try` FOI PARTIDO EM FASES, E O `catch` LARGO SAIU. **B446**,
+     * fatia 5 — o mesmo conserto que o `recorder.tsx` da fatia 4b exigiu.
+     *
+     * 🔴 **O que o `catch (err)` de antes engolia**: `requireAppContext()` manda
+     * quem perdeu a sessão para o login, e o `redirect()` do Next sinaliza **por
+     * exceção**. Envolvendo as duas actions, ele trocava a ida ao login por
+     * *"Não foi possível enviar. Verifique a conexão"* numa **tela morta** —
+     * conselho falso, e o beco de volta por outra porta. O docblock do
+     * `chamar-action.ts` chama isso de pior que os 63 defeitos da família.
+     *
+     * ✅ Agora só a fase 2 (o `PUT` no S3, que é REDE e não action) tem `catch`.
+     * As fases 1 e 3 passam pelo `chamarAction`, que **nunca rejeita** e
+     * **relança** o sinal do framework. O `finally` continua destravando o botão
+     * em todos os caminhos.
+     *
+     * ⚠️ **AS DUAS FASES DE ACTION TÊM CLASSES DIFERENTES, e não é descuido**:
+     *   • **fase 1, `presignImportedUpload` → LEITURA.** Não cria linha nenhuma:
+     *     valida papel/rate-limit/franquia/paciente, assina URLs e devolve. Uma
+     *     janela sem resposta aqui não deixou nada para trás.
+     *   • **fase 3, `finalizeImportedRecord` → ESCRITA.** ⚠️ E a pergunta tem de
+     *     ser feita sobre o GESTO, não sobre a action: repetir o `submit()`
+     *     presigna de novo, com `recordId` **novo** (`randomUUID` no servidor),
+     *     então o `create` por PK não barra nada — nasce um **segundo registro
+     *     importado** com os mesmos arquivos, queimando uma segunda franquia de
+     *     `ai_imports`. Por isso ela manda conferir, e o `router.refresh()` traz
+     *     a lista de registros que está ATRÁS deste diálogo.
+     */
     try {
       // 1) Presign: o servidor valida papel/rate-limit/franquia/paciente/tetos e
       //    devolve uma URL PUT por arquivo (o arquivo NÃO passa pela action — B34).
-      const presign = await presignImportedUpload({
-        patientId,
-        files: files.map((f) => ({ mimeType: f.type, size: f.size })),
-      });
+      const presign = await chamarAction(
+        () =>
+          presignImportedUpload({
+            patientId,
+            files: files.map((f) => ({ mimeType: f.type, size: f.size })),
+          }),
+        { semResposta: ACAO_SEM_CONFIRMACAO, rotulo: "registro-importado-preparar" },
+      );
+      if (!presign) return;
       if (!presign.ok || !presign.data) {
         toast.error(presign.ok ? "Falha ao preparar o envio." : presign.error);
         return;
       }
+      const { recordId, uploads } = presign.data;
       // 2) PUT DIRETO ao S3 (bypassa a Vercel e o limite de 1 MB da action).
-      for (const up of presign.data.uploads) {
-        const file = files[up.index]!;
-        const put = await fetch(up.url, {
-          method: "PUT",
-          headers: { "Content-Type": up.contentType },
-          body: file,
-          signal: AbortSignal.timeout(120_000),
-        });
-        if (!put.ok) {
-          toast.error("Falha ao enviar um arquivo. Tente de novo.");
-          return;
+      //    O `catch` é SÓ desta fase: aqui "não foi possível enviar" é verdade
+      //    conhecida, e nada que passe por aqui é sinal do framework.
+      try {
+        for (const up of uploads) {
+          const file = files[up.index]!;
+          const put = await fetch(up.url, {
+            method: "PUT",
+            headers: { "Content-Type": up.contentType },
+            body: file,
+            signal: AbortSignal.timeout(120_000),
+          });
+          if (!put.ok) {
+            toast.error("Falha ao enviar um arquivo. Tente de novo.");
+            return;
+          }
         }
+      } catch (err) {
+        // Rede/CORS/timeout no PUT (TypeError) cai aqui — o botão volta a clicável.
+        console.error("[imported-upload] falha no envio:", err);
+        toast.error("Não foi possível enviar. Verifique a conexão e tente de novo.");
+        return;
       }
       // 3) Finalize: o servidor lê os bytes de volta, valida por magic bytes,
       //    move tmp→imported/ e cria a linha.
-      const done = await finalizeImportedRecord({
-        patientId,
-        title: title.trim(),
-        sourceDate: sourceDate || null,
-        recordId: presign.data.recordId,
-        fileCount: files.length,
-      });
+      const done = await chamarAction(
+        () =>
+          finalizeImportedRecord({
+            patientId,
+            title: title.trim(),
+            sourceDate: sourceDate || null,
+            recordId,
+            fileCount: files.length,
+          }),
+        {
+          semResposta: ALTERACAO_SEM_CONFIRMACAO,
+          rotulo: "registro-importado-finalizar",
+          executarGesto: () => router.refresh(),
+        },
+      );
+      /* `null` quer dizer *quem clicou já foi avisado*. O diálogo FICA aberto: o
+         desfecho é incerto e fechá-lo esconderia o título e o arquivo escolhidos. */
+      if (!done) return;
       if (!done.ok) {
         toast.error(done.error);
         return;
@@ -289,10 +354,6 @@ function UploadImportedRecordDialog({
       reset();
       onOpenChange(false);
       router.refresh();
-    } catch (err) {
-      // Rede/CORS/timeout no PUT (TypeError) cai aqui — o botão volta a clicável.
-      console.error("[imported-upload] falha no envio:", err);
-      toast.error("Não foi possível enviar. Verifique a conexão e tente de novo.");
     } finally {
       setPending(false);
     }

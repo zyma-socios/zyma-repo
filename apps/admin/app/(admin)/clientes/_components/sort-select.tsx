@@ -45,6 +45,20 @@ export const SORT_OPTIONS: Opcao[] = [
   { valor: "createdAt-asc", rotulo: "Mais antigos", sortBy: "createdAt", sortDir: "asc" },
   { valor: "name-asc", rotulo: "Nome (A–Z)", sortBy: "name", sortDir: "asc" },
   { valor: "name-desc", rotulo: "Nome (Z–A)", sortBy: "name", sortDir: "desc" },
+  /*
+   * ☠️ SPRINT 7 — SEM ESTAS DUAS, A COLUNA NOVA REABRE O B49.
+   *
+   * "IA (mês)" só existe na tabela a partir de `xl`, e o link de ordenar por ela
+   * mora no cabeçalho DELA. Entre 640 e 1280px o cabeçalho não está no DOM:
+   * ordenar por consumo ficaria inalcançável em toda a faixa de tablet e
+   * notebook pequeno — exatamente o buraco que este componente foi promovido de
+   * `sm:hidden` para `xl:hidden` para fechar, uma vez.
+   *
+   * ⛔ Coluna nova a partir de `xl` entra AQUI no mesmo commit. É a metade que
+   * some do checklist porque a tela de quem desenvolve tem 1440px.
+   */
+  { valor: "ia-desc", rotulo: "Mais consumo de IA", sortBy: "ia", sortDir: "desc" },
+  { valor: "ia-asc", rotulo: "Menos consumo de IA", sortBy: "ia", sortDir: "asc" },
 ];
 
 export function SortSelect() {

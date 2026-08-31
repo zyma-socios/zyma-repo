@@ -40,6 +40,7 @@ import {
 } from "@/lib/actions/appointments";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
 import { PageHeader } from "@/components/dashboard/page-header";
+import { AskAboutButton } from "@/components/assistant/ask-about-button";
 import { Reveal } from "@/components/dashboard/reveal";
 import { AppointmentDialog, type DialogSeed } from "./appointment-dialog";
 import { ConnectCalendarDialog } from "./connect-calendar";
@@ -71,6 +72,13 @@ export function AgendaClient({
   const [view, setView] = useState<View>("semana");
   const [anchor, setAnchor] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState(() => new Date());
+  /*
+   * ☠️ DATA CIVIL DA CLÍNICA, NÃO `toISOString()` (B9, e a B402 um andar acima).
+   * `toISOString()` devolve o dia em UTC: às 21h de São Paulo já é o dia
+   * SEGUINTE lá, e o botão pediria à assistente a agenda de amanhã enquanto a
+   * tela mostra a de hoje. Erra só à noite, que é quando ninguém testa.
+   */
+  const dataDoDiaSelecionado = format(selectedDate, "yyyy-MM-dd");
   const [doctorFilter, setDoctorFilter] = useState("todos");
   const [dialogSeed, setDialogSeed] = useState<DialogSeed | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -246,7 +254,22 @@ export function AgendaClient({
           {/* Faixa 1: título e as duas ações da página. */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <PageHeader title="Agenda" />
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              {/*
+                ⚠️ O botão do assistente entra na faixa que JÁ EXISTE, junto das
+                duas ações da página, e por isso não acrescenta linha nenhuma
+                (AC-6.1.5). A faixa 1 foi desenhada no Épico 20 exatamente para
+                caber título + ações abaixo de 400px.
+
+                ⚠️ `items-center` acrescentado: os dois `Button` têm altura
+                própria e o ícone de 32px ficaria alinhado pelo topo sem isto.
+              */}
+              <AskAboutButton
+                superficie="agenda.dia"
+                params={{ data: dataDoDiaSelecionado }}
+                pergunta="Como está a agenda deste dia?"
+                rotulo="Pedir ajuda com a agenda do dia"
+              />
               <Button
                 type="button"
                 variant="secondary"

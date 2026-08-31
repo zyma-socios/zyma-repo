@@ -31,10 +31,22 @@ import {
 export function PeriodSelect({
   periodo,
   opcoes,
+  base = "/",
 }: {
   periodo: string;
   /** `{ valor: "2026-08", rotulo: "agosto de 2026" }`, do mais recente ao antigo. */
   opcoes: { valor: string; rotulo: string }[];
+  /**
+   * A rota que recebe o `?periodo=` — o Início por padrão.
+   *
+   * ⚠️ Ganhou a prop no sprint 7, quando `/financeiro/ia` passou a precisar do
+   * MESMO seletor. A alternativa era copiar o componente, e a cópia levaria
+   * junto as duas lições que estão nos comentários abaixo (a opacidade que não
+   * pode cair na borda e o `disabled` que rouba o foco) — que é exatamente como
+   * elas envelhecem em silêncio numa das cópias. Ver o `formato.ts` dos custos,
+   * que existe pelo mesmo motivo.
+   */
+  base?: string;
 }) {
   const router = useRouter();
   const labelId = useId();
@@ -43,7 +55,7 @@ export function PeriodSelect({
   function onChange(valor: string) {
     startTransition(() => {
       // O mês corrente é o padrão: não suja a URL com o que já é o default.
-      const href = valor === opcoes[0]?.valor ? "/" : `/?periodo=${valor}`;
+      const href = valor === opcoes[0]?.valor ? base : `${base}?periodo=${valor}`;
       router.push(href);
     });
   }

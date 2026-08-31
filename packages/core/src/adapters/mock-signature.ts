@@ -1,38 +1,54 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { randomUUID } from "node:crypto";
-import type { PscCredential } from "@repo/contracts";
+import type { SignatureCredential } from "@repo/contracts";
 import type {
   CompleteAuthRequest,
   CreateAuthLinkRequest,
-  SignPdfRequest,
-  SignPdfResult,
+  DownloadDocumentRequest,
+  DownloadDocumentResult,
+  RequestSignatureRequest,
+  RequestSignatureResult,
   SignaturePort,
+  UploadDocumentRequest,
+  UploadDocumentResult,
 } from "../ports/signature";
+import { SignatureDocumentRejectedError } from "../errors";
 
 /**
- * MockSignatureAdapter — default em dev/homolog SEM credenciais BRy
- * (SIGNATURE_ADAPTER=mock). Autoriza instantaneamente (o "PSC" é o próprio
- * callback) e "assina" desenhando uma tarja explícita de TESTE no PDF.
- * NENHUMA validade jurídica — serve para exercitar o fluxo completo de
- * UI/DB/S3 antes da contratação BRy.
+ * MockSignatureAdapter — o caminho de dev (SIGNATURE_ADAPTER=mock). Autoriza
+ * instantaneamente (o "PSC" é o próprio callback) e "assina" desenhando uma
+ * tarja explícita de TESTE no PDF. NENHUMA validade jurídica.
+ *
+ * Ele existe por dois motivos, e o segundo é o que importa: exercitar o fluxo
+ * de UI/DB/S3 sem gastar assinatura real, e ser o **gate de que a interface é
+ * neutra de fornecedor** — se o mock não implementar o port sem contorcionismo,
+ * o port vazou detalhe da Certillion.
+ *
+ * O documento vive num mapa em memória entre o upload e o download, imitando
+ * a retenção de 24–48 h do servidor real. Some a cada reinício, e é assim
+ * mesmo: em dev, ninguém assina o que não acabou de gerar.
  */
 export class MockSignatureAdapter implements SignaturePort {
+  private readonly documentos = new Map<string, Uint8Array>();
+  private readonly assinados = new Map<string, string>();
+
   async createAuthLink(request: CreateAuthLinkRequest): Promise<{ url: string }> {
     // Volta direto ao callback com o state — auth "instantânea".
     const url = new URL(request.redirectUri);
     url.searchParams.set("state", request.state);
+    url.searchParams.set("code", `mock-code-${randomUUID()}`);
     url.searchParams.set("mock", "1");
     return { url: url.toString() };
   }
 
-  async completeAuth(request: CompleteAuthRequest): Promise<{ credential: PscCredential }> {
+  async completeAuth(
+    request: CompleteAuthRequest,
+  ): Promise<{ credential: SignatureCredential }> {
     void request;
     return {
       credential: {
-        uuidCert: `mock-cert-${randomUUID()}`,
-        url: "https://mock.psc.local",
-        token: `mock-token-${randomUUID()}`,
-        // Sessão "plantão" de 8h — igual ao lifetime típico real.
+        accessToken: `mock-token-${randomUUID()}`,
+        // Sessão de 8 h — dentro da faixa que os PSCs reais concedem.
         expiresAt: new Date(Date.now() + 8 * 3600_000),
         subjectName: "CERTIFICADO DE TESTE",
         cpf: null,
@@ -40,15 +56,42 @@ export class MockSignatureAdapter implements SignaturePort {
     };
   }
 
-  async signPdf(request: SignPdfRequest): Promise<SignPdfResult> {
-    const doc = await PDFDocument.load(request.pdf);
+  async uploadDocument(request: UploadDocumentRequest): Promise<UploadDocumentResult> {
+    const documentHash = `mock-doc-${randomUUID()}`;
+    this.documentos.set(documentHash, request.pdf);
+    return { documentHash };
+  }
+
+  async requestSignature(
+    request: RequestSignatureRequest,
+  ): Promise<RequestSignatureResult> {
+    if (!this.documentos.has(request.documentHash)) {
+      /* Mesmo erro que o real dá para hash desconhecido — se o mock aceitasse
+         qualquer coisa, a ordem errada dos passos passaria batido em dev. */
+      throw new SignatureDocumentRejectedError();
+    }
+    const transactionId = `mock-tx-${randomUUID()}`;
+    this.assinados.set(transactionId, request.documentHash);
+    return { transactionId, signedAt: new Date() };
+  }
+
+  async downloadDocument(
+    request: DownloadDocumentRequest,
+  ): Promise<DownloadDocumentResult> {
+    const documentHash = this.assinados.get(request.transactionId);
+    const original = documentHash ? this.documentos.get(documentHash) : undefined;
+    if (!original) throw new SignatureDocumentRejectedError();
+
+    /* A tarja mora AQUI, no passo em que os bytes voltam — é o análogo do
+       download do PDF assinado. Desenhá-la no upload marcaria o documento
+       antes de existir assinatura nenhuma. */
+    const doc = await PDFDocument.load(original);
     const font = await doc.embedFont(StandardFonts.HelveticaBold);
     const fontSmall = await doc.embedFont(StandardFonts.Helvetica);
     const pages = doc.getPages();
     const last = pages[pages.length - 1]!;
     const { width } = last.getSize();
 
-    // Tarja de teste no rodapé da última página (nunca confundir com real).
     const bandHeight = 46;
     last.drawRectangle({
       x: 24,
@@ -66,22 +109,14 @@ export class MockSignatureAdapter implements SignaturePort {
       font,
       color: rgb(0.55, 0.35, 0),
     });
-    last.drawText(
-      `${request.visual.signerName} · ${request.visual.crm} · ${request.visual.signedAtLabel} · ${request.docType}`,
-      {
-        x: 32,
-        y: 18 + 10,
-        size: 8,
-        font: fontSmall,
-        color: rgb(0.35, 0.3, 0.1),
-      },
-    );
+    last.drawText(`transação ${request.transactionId}`, {
+      x: 32,
+      y: 18 + 10,
+      size: 8,
+      font: fontSmall,
+      color: rgb(0.35, 0.3, 0.1),
+    });
 
-    const signedPdf = await doc.save();
-    return {
-      signedPdf,
-      signatureId: `mock-sig-${randomUUID()}`,
-      signedAt: new Date(),
-    };
+    return { signedPdf: await doc.save() };
   }
 }

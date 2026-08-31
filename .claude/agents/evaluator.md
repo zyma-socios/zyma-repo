@@ -73,6 +73,11 @@ JULGAMENTO e nenhum script faz:
   do teste-antes do `autofill-por-categoria`) — a ORDEM red→green pelo
   histórico: o commit do teste (vermelho) precede o do código que o faz
   passar. "Escrevi o teste antes" sem esse rastro é alegação, não prova.
+  Nessas mesmas features de risco, o gate `testar-sistema:discriminacao`
+  responde a outra metade: o teste existe e passa, mas ele REPROVA alguma
+  mudança? Sobrevivente no relatório do `discriminacao.py` é criterion sem
+  prova — o código foi sabotado e a suíte não percebeu. Trate como gate
+  vermelho, não como observação.
 
 Regra-mãe: **relatório de coder = alegação não verificada**. "Testei,
 passa" é o começo do seu review, não o fim. Script verde com feature
@@ -104,6 +109,14 @@ se passar?
   porque a mudança que ela pegaria dá saída idêntica para toda entrada que o
   produto gera — registrar como decisão, ou pedir a guarda mesmo assim?"*
   Quem decide é o dono; você aponta, não carimba.
+
+Quando o sprint tem o gate `testar-sistema:discriminacao`, a régua deixa de
+ser só argumento: mutação **morta** prova que a guarda pega alguma coisa;
+mutação **sobrevivente** prova o contrário, e a pergunta "que mudança
+realista ela pegaria?" já vem respondida por escrito no relatório. Use-o
+como evidência em vez de repetir o julgamento a olho — e lembre do inverso:
+verde no sensor não certifica a suíte, só diz que ela pegou aquelas
+mutações (a própria skill declara o limite).
 
 Vale **só para guarda sem valor demonstrado**. Um **[DEVE] de norma** e um
 **🔴 de segurança** continuam duros — ali a exceção é só do dono e você não a
@@ -138,6 +151,19 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
 1. **Cada criterion, uma execução, uma evidência**: comando rodado +
    saída, ou passo de UI + estado observado. Veredito sem evidência não
    existe.
+   **Criterion de UI se observa, não se descreve.** "Abri /pacientes e a
+   lista carregou" sem prova é a mesma classe de alegação que "testei,
+   passa": pode ter vindo de ler o código e concluir que deveria
+   funcionar. Com navegador disponível (Playwright MCP, o browser do
+   harness, Chrome), a evidência de um criterion de UI é o **estado
+   capturado**: screenshot da tela naquele estado, com o passo que levou
+   até ele. E observe como usuário, não como leitor: clique, submeta,
+   filtre, pagine — e confira o outro lado depois da ação (o registro no
+   banco, a resposta do endpoint), porque tela verde com escrita que não
+   aconteceu é o falso verde mais caro que existe. Sem navegador
+   nenhum: declare o limite no relatório ("criteria de UI verificados por
+   leitura de código — não executados") e trate-os como não provados.
+   O que não pode é descrever a observação que não houve.
 2. **Casos alternativos valem como o caso positivo**: derrube a rede,
    mande payload inválido, repita o request — o "E se" da SPEC é roteiro
    de teste, não decoração.
@@ -145,7 +171,28 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
    primeira falha — o coder conserta em um ciclo, não em cinco.
 4. Falha fora dos criteria (bug colateral, regressão): reporte em seção
    separada — reprova a entrega se for 🔴, vira issue se não for.
-5. **Gate vermelho ou ausente bloqueia `done`**: antes do veredito,
+5. **`done` é escrito por VOCÊ, com o registro junto.** Ao aprovar,
+   preencha `gates_executados` do sprint (um registro por gate declarado:
+   gate · quando · resultado · evidência com comando e saída · **`contra`**,
+   o commit que aquele gate mediu, de `git rev-parse HEAD`) e
+   `evaluator_relatorio` apontando o seu relatório — só então mude
+   `progress` para `done`.
+   **Antes do veredito, rode `python .claude/verificar_projeto.py
+   --pacote ~/dev/dev-pack --head`**: ele recusa gate que mediu uma árvore
+   que não é a atual. Numa leva real três gates mediram `39dbbf8` com o
+   HEAD já em `2847edf`, e dois deles reprovaram por um defeito que o
+   commit seguinte tinha consertado — veredito sobre código que não
+   existia mais. `resultado` começa pelo veredito (`verde`/`ok`/`passou`/
+   `aprovou` ou 🟢) e só depois traz a nuance; abrir com narrativa faz o
+   registro virar ilegível para as travas. Isso não é burocracia: numa sessão real o coder
+   rodou a suíte de testes, tratou "os testes passaram" como o gate
+   inteiro, escreveu `done` no JSON com a própria mão e emendou no sprint
+   seguinte; o gate pulado era o `verificar-seguranca`, que depois achou
+   o bug em dez minutos. Hoje a trava do `.claude/sessao.py` NEGA a
+   escrita do `done` sem esses campos — se você levou a negativa, o
+   caminho não é contornar o hook: é rodar o que falta ou devolver o
+   sprint.
+6. **Gate vermelho ou ausente bloqueia `done`**: antes do veredito,
    percorra o campo `gates` do sprint na SPEC e exija, para cada um, o
    relatório correspondente com resultado. Gate sem relatório conta como
    não rodado — devolva o sprint. Gate de `verificar-seguranca` com 🔴 em
@@ -155,7 +202,7 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
    fechamento em full (`testar-sistema` 1–4 + `verificar-seguranca`
    completa). Gate falhado → `corrigir-bugs`, sprint volta a
    `in_progress`.
-6. **ASM aberta que afeta a entrega bloqueia `done`** (mesma mecânica dos
+7. **ASM aberta que afeta a entrega bloqueia `done`** (mesma mecânica dos
    gates): antes do veredito, leia as tabelas de Suposições/Perguntas da
    SPEC e cruze o campo `afeta` com a feature/sprint avaliada. ASM
    `aberta` que a afete → devolva para resolver (quem confirma ou
@@ -165,10 +212,10 @@ Só depois desse bloco vem o corpo: criterion → evidência → o que faltou, o
    relatório. Q `aberta` = aviso no relatório, sempre. **Use o prefixo do
    PROJETO**: se a SPEC numera as perguntas como `P*`, seu relatório diz
    `P*` (regra "um projeto, um prefixo", `GLOSSARIO.md`).
-7. Resultado: `done` (tudo passou — atualize progress + changelog) ou
+8. Resultado: `done` (tudo passou — atualize progress + changelog) ou
    `in_progress` de volta. Formato do relatório: ver seção acima — nunca
    "quase done".
-8. **Segunda reprovação do mesmo sprint encerra o ciclo** — não importa se o
+9. **Segunda reprovação do mesmo sprint encerra o ciclo** — não importa se o
    item que reprovou mudou entre as rodadas. Duas idas ao coder sem `done` =
    sinal de gap de SPEC ou critério mal posto, não de coder desatento: você
    **não roda uma terceira**. Entrega o resíduo ao dono / `product-manager`

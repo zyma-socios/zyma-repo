@@ -54,6 +54,11 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "support.ticket_viewed": "visita",
   "coupons.viewed": "visita",
   "coupons.reconciliation_viewed": "visita",
+  /* Varredura da conta INTEIRA do Stripe (B83): cross-tenant, sem alvo. É
+     "visita" e não "global" porque quem a dispara é uma pessoa do painel
+     olhando — e a trilha existe para responder QUEM olhou o dinheiro de
+     quem, ainda que a resposta seja "de todo mundo de uma vez". */
+  "tenant.suspension_reconciliation_viewed": "visita",
   "client.timeline_viewed": "visita",
   /*
    * Sprint 14. Visita, e a razão é a mesma da linha acima levada ao extremo:
@@ -88,6 +93,28 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
   "finance.costs_viewed": "global",
   "finance.cash_balance_reported": "global",
   "finance.viewed": "global",
+  /*
+   * Custo de IA (sprint 7 da SPEC-ASSISTENTE-IA). As duas são `global` pela
+   * mesma razão das linhas de finanças acima: é dinheiro da EMPRESA, não fato
+   * sobre uma clínica.
+   *
+   * ⚠️ `ai_spend.viewed` é a que engana. Ela LÊ o consumo de todas as clínicas,
+   * então é tentador classificá-la como "visita" (como a reconciliação do
+   * Stripe, que também é cross-tenant). A diferença é o que a aba do CLIENTE
+   * faria com ela: nenhuma das duas tem `targetTenantId`, mas "visita" carrega a
+   * promessa de que existe um cliente de quem se visitou a ficha — e aqui não
+   * existe. O painel de IA não é a ficha de ninguém. A trilha de acesso continua
+   * completa na `AdminAuditLog`, que é onde uma auditoria de acesso a procura.
+   */
+  "ai_spend.viewed": "global",
+  "ai_price.created": "global",
+  /*
+   * Consumo de assinaturas ICP-Brasil (sprint 5 do ICP, 5.2). `global` pela
+   * régua exata da `ai_spend.viewed` acima: leitura cross-tenant do custo da
+   * EMPRESA, sem cliente de quem se visitou a ficha — o painel de consumo não
+   * é a ficha de ninguém.
+   */
+  "signature_consumption.viewed": "global",
 
   /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */
   "entitlement.overridden": "fato",

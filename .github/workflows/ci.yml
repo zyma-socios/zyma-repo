@@ -1,0 +1,342 @@
+name: CI
+
+# Roda em todo PR e a cada push em dev/main. Cobre os DOIS guards de
+# fronteira de dado clínico (invariantes 3 e 7 do AGENTS.md) que hoje
+# rodavam só no `lint` local — nunca no build/deploy da Vercel.
+# Ver docs/CI-CD.md para o que isto cobre e o que NÃO cobre (PR-time vs
+# deploy-time).
+
+on:
+  pull_request:
+  push:
+    branches:
+      - dev
+      - main
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guards-e-tipos:
+    name: Guards de fronteira, lint e check-types (admin, web, core, contracts, db)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Habilitar pnpm (via corepack, versão do package.json)
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: Node 20 com cache do pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Instalar dependências (lockfile travado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Gerar o Prisma Client (@repo/db)
+        run: pnpm --filter @repo/db db:generate
+
+      # O guard clínico do admin (check-admin-access.mjs) e o do web
+      # (check-clinical-access.mjs) vivem dentro destes dois comandos —
+      # é este passo que fecha a lacuna DIV6/B37 no nível de PR/push.
+      - name: Lint do admin (inclui check-admin-access + check-grants-vs-code)
+        run: pnpm --filter admin lint
+
+      - name: Lint do web (inclui check-clinical-access)
+        run: pnpm --filter web lint
+
+      - name: check-types do admin
+        run: pnpm --filter admin check-types
+
+      - name: check-types do web
+        run: pnpm --filter web check-types
+
+      # ⚠️ ACRESCENTADOS EM 20/08/2026 — decisão do dono, achado F7/F9 do gate
+      # `testar-sistema:features` do sprint 2 da SPEC-ASSISTENTE-IA.
+      #
+      # ☠️ POR QUE: até aqui o CI olhava só `admin` e `web`. Medido pelo gate:
+      # **12 das 16 mutações passariam VERDES** por este pipeline — inclusive
+      # as duas que apagavam o custo de raciocínio da medição de IA. O único
+      # comando que alcançava `core` era o `check-types` da RAIZ, que já está
+      # vermelho pela B371 (`site` × `@sentry/nextjs`): falha NOVA escondida
+      # atrás de falha VELHA. Foi por esse buraco que a B377 chegou até um gate
+      # manual, e "não é rede, é sorte com testemunha".
+      #
+      # ✅ `apps/site` ENTROU em 21/08/2026, por decisão do dono.
+      #
+      # A razão de ele estar fora era a **B371** — `site#check-types` reprovava
+      # por um symlink pendurado do `@sentry/nextjs` —, e um CI que vive vermelho
+      # por algo que não é do PR não é lido por ninguém. **A B371 fechou** (o
+      # `check-types` da raiz voltou a 8/8), e o CI nunca teve aquele defeito de
+      # todo modo, porque instala do zero com `--frozen-lockfile`.
+      #
+      # ⚠️ O `site` é o ÚNICO app sem suíte de testes (não há um `*.test.*` nele),
+      # então o que o pipeline consegue cobrar dele é `lint` e `check-types` — e é
+      # exatamente o que está aqui. Não é descuido: é o teto do que existe.
+      - name: Lint do site
+        run: pnpm --filter site lint
+
+      - name: check-types do site
+        run: pnpm --filter site check-types
+
+      - name: check-types do core
+        run: pnpm --filter @repo/core check-types
+
+      - name: check-types do contracts
+        run: pnpm --filter @repo/contracts check-types
+
+      - name: check-types do db
+        run: pnpm --filter @repo/db check-types
+
+      # Os dois guards de fronteira que rodavam SÓ no lint local:
+      # `check-spec-tags` (toda tag @spec: no título de um caso de teste) e
+      # `check-provider-error-body` (a trava da B373 — corpo do erro do
+      # provedor não carrega payload clínico).
+      #
+      # ✅ 20/08/2026 — o furo da B390 FECHOU: o segundo varria LINHA A LINHA e
+      # não via `throw` multilinha (o Prettier decidia o veredito). Agora a
+      # unidade é o BLOCO balanceado do `throw`, e a trava passou a ter teste
+      # dela mesma em `@repo/core` (que este workflow roda, no job de testes).
+      # ⚠️ Verde dele continua NÃO sendo prova de ausência de vazamento: ele
+      # cobre GRAFIA, não comportamento, e os 5 furos estão declarados no topo
+      # do próprio script — inclusive a indireção por função auxiliar.
+      # ✅ 24/08/2026 — o `EXCECOES` do `check-provider-error-body` está VAZIO,
+      # que é o estado saudável: o `bry-signature.ts` (B374) foi REMOVIDO pelo
+      # sprint 1 da SPEC-ICP-CERTILLION, e a exceção morreu junto com o arquivo,
+      # como ela mesma prometia. ⚠️ Isso NÃO quer dizer que a trava melhorou —
+      # os cinco furos dela seguem declarados no topo do script.
+      #
+      # ⛔ 24/08/2026 — uma trava `check-gate-universal` chegou a existir aqui e
+      # foi REMOVIDA no mesmo dia, por decisão do dono. Fica o registro para
+      # ninguém reinventá-la: ela obrigava todo sprint em aberto a DECLARAR
+      # `sincronizar-docs` no array `gates`. O problema não era o que ela fazia,
+      # era ONDE ela agia. O gate universal já é o passo 3 do comando
+      # `/fechar-sprint`, que o roda INCONDICIONALMENTE, sem consultar o array —
+      # a trava consertava a camada do `evaluator` e divergia do modelo do
+      # pacote (lá o universal é passo fixo, fora do array). ✅ A garantia é
+      # **usar `/fechar-sprint`**, não uma rede paralela.
+      - name: Guards da raiz (spec-tags + provider-error-body)
+        run: node scripts/check-spec-tags.mjs && node scripts/check-provider-error-body.mjs
+
+  testes:
+    name: Testes (admin, web, core, contracts, db)
+    runs-on: ubuntu-latest
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # 🔴 POSTGRES DE CI — decisão do dono, 29/08/2026, achado do gate
+    # `testar-sistema:discriminacao` do sprint 4 da SPEC-ICP-CERTILLION.
+    #
+    # ☠️ POR QUE ISTO DEIXOU DE SER OPCIONAL. O gate mediu a mesma campanha de
+    # 51 mutações de dois jeitos: **78,4% mortas** com o banco ligado, **51,0%**
+    # medindo como o CI rodava. A distância entre os dois números É o achado —
+    # 36 casos (26 em `apps/web/**.db.test.ts` + 10 em `packages/db`) nunca
+    # rodavam em PR nenhum, e entre eles estão os que separam UMA assinatura
+    # ICP-Brasil cobrada de DUAS: a trava do ato cobrado, o destrave condicional
+    # ao dono (o defeito F3), a gravação independente do `transactionId` e o
+    # `SignatureProofLostError`. **Teste que não roda no CI não existe.**
+    #
+    # ⛔ O comentário que ficava aqui embaixo afirmava que só existia UM teste
+    # de banco (`plan-change-aplicacao.db.test.ts`). Era falso desde 22/08 e
+    # ESCONDIA a lacuna: quem lia o CI concluía que não faltava cobertura.
+    # ═══════════════════════════════════════════════════════════════════════
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zyma_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      # 🔴 O papel dos TESTES é o `zyma_app` — NUNCA o owner (B425 · B443).
+      # Papel com BYPASSRLS aprova TUDO e transformaria toda asserção de
+      # isolamento em cobertura imaginária: com RLS, papel errado não dá 403,
+      # dá ZERO sem erro. É também o caminho pelo qual o banco de dev já foi
+      # apagado uma vez (06/08/2026).
+      DATABASE_URL: postgresql://zyma_app:zyma_ci@localhost:5432/zyma_ci
+      # ⚠️ O owner, e SÓ para `prisma migrate deploy`. Aqui ele aponta para um
+      # CONTÊINER DESCARTÁVEL do runner — nunca para Neon. É o que torna
+      # aceitável ter o owner numa variável de ambiente neste job.
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/zyma_ci
+      # A flag que os arquivos `.db.test.ts` leem. Sem ela eles ficam SKIPADOS,
+      # e skip verde é pior que ausência: dá a impressão de cobertura que não
+      # existe.
+      RUN_DB_TESTS: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Habilitar pnpm (via corepack, versão do package.json)
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - name: Node 20 com cache do pnpm
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Instalar dependências (lockfile travado)
+        run: pnpm install --frozen-lockfile
+
+      - name: Gerar o Prisma Client (@repo/db)
+        run: pnpm --filter @repo/db db:generate
+
+      # ── O banco do job, provisionado na ordem que a migration exige ──────
+      #
+      # ⚠️ A ORDEM É A REGRA: a migration `20260721000001_app_role_grants` é
+      # quem CRIA o papel `zyma_app` (sem LOGIN, justamente para um banco
+      # descartável conseguir aplicar os grants). A senha é o único passo
+      # manual e vem DEPOIS — está descrito assim em
+      # `packages/db/prisma/sql/provision-app-role.sql`.
+      #
+      # 🔴 E o `zyma_admin` precisa nascer ANTES do `migrate:deploy` (B470,
+      # decisão do dono em 30/08/2026): várias migrations concedem privilégio a
+      # ele DENTRO de um `IF EXISTS (pg_roles ...)` — num banco descartável em
+      # que o papel não existe ainda, esses grants seriam PULADOS em silêncio e
+      # a suíte do admin quebraria por privilégio faltando, não por defeito de
+      # produto. O bloco espelha o passo 0 de
+      # `packages/db/prisma/sql/grant-admin-write.sql` (BYPASSRLS de propósito:
+      # o painel lê ATRAVÉS dos tenants, D5/D6 — o allowlist de GRANTs é a
+      # parede, aplicado logo abaixo).
+      - name: Criar o papel zyma_admin (sem LOGIN) ANTES das migrations
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 -c \
+            "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'zyma_admin') THEN CREATE ROLE zyma_admin NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE; END IF; END \$\$;"
+      #
+      # ⛔ `migrate deploy` e nada mais. `db push` e `--shadow-database-url`
+      # estão proibidos no repositório (o hook local os barra) porque
+      # `--shadow-database-url` autoriza o Prisma a RESETAR o banco apontado —
+      # foi assim que o banco de dev foi apagado em 06/08/2026.
+      #
+      # ⚠️ O SCRIPT DO PACOTE, e não `prisma migrate deploy` digitado aqui:
+      # ponteiro, nunca cópia. Se o comando ganhar uma flag um dia, o CI segue
+      # junto em vez de divergir em silêncio.
+      - name: Aplicar as migrations no Postgres do job
+        run: pnpm --filter @repo/db migrate:deploy
+
+      # A senha do papel do app. `zyma_ci` é senha de contêiner efêmero que
+      # morre com o job: não é segredo, e escondê-la num secret daria a
+      # impressão errada de que este banco tem algo dentro.
+      - name: Dar LOGIN ao papel zyma_app (o passo manual do provisionamento)
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d zyma_ci \
+            -c "ALTER ROLE zyma_app LOGIN PASSWORD 'zyma_ci';"
+
+      # ☠️ ÂNCORA DO PROVISIONAMENTO, e ela não é decoração: um `psql` que
+      # falhasse em silêncio, ou um papel que nascesse com BYPASSRLS, deixaria
+      # a suíte inteira VERDE sobre um banco que não isola nada — e o veredito
+      # seria "o RLS está provado" sobre uma medição que nunca aconteceu. As
+      # duas metades: o papel CONECTA, e ele NÃO ignora as policies.
+      - name: Conferir o papel do app (conecta, e não ignora o RLS)
+        run: |
+          set -e
+          PAPEL=$(psql "$DATABASE_URL" -At -c "select current_user")
+          echo "conectado como: $PAPEL"
+          test "$PAPEL" = "zyma_app"
+          PERIGO=$(psql "$DATABASE_URL" -At \
+            -c "select rolsuper or rolbypassrls from pg_roles where rolname = 'zyma_app'")
+          echo "tem SUPERUSER ou BYPASSRLS? $PERIGO"
+          test "$PERIGO" = "f"
+
+      # ── O papel do ADMIN (B470 — fechada em 30/08/2026, decisão do dono) ──
+      #
+      # ☠️ POR QUE ISTO DEIXOU DE SER "sprint próprio": o gate
+      # `testar-sistema:discriminacao` do sprint 5 mediu o preço da lacuna —
+      # a mutação da INV-4 no painel (contar por status em vez de
+      # `transactionId`) SOBREVIVIA como o CI rodava (32 verdes, 4 skipped), e
+      # a mortalidade da campanha caía de 81,5% para 70,4%. Toda a fiação de
+      # `business-data-access.ts` do dinheiro de assinaturas tinha rede SÓ na
+      # bancada local.
+      #
+      # O allowlist de GRANTs (a ÚNICA parede de banco de um papel BYPASSRLS)
+      # vem do MESMO arquivo que produção usa — ponteiro, nunca cópia. O papel
+      # já existe (criado antes do migrate:deploy, ver acima), então o passo 0
+      # do arquivo é no-op e o que roda são os GRANTs sobre as tabelas já
+      # migradas.
+      - name: Aplicar o allowlist do zyma_admin (grant-admin-write.sql) e dar LOGIN
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 \
+            -f packages/db/prisma/sql/grant-admin-write.sql
+          psql -h localhost -U postgres -d zyma_ci -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE zyma_admin LOGIN PASSWORD 'zyma_ci';"
+
+      # ☠️ ÂNCORA DO PROVISIONAMENTO DO ADMIN — o espelho INVERTIDO da do app:
+      # o `zyma_admin` TEM de ter BYPASSRLS (sem ele toda leitura cross-tenant
+      # devolveria ZERO SEM ERRO — a armadilha do RLS — e a suíte "provaria" o
+      # painel sobre um papel que não é o de produção) e NÃO pode ser SUPERUSER
+      # (senão o allowlist de GRANTs deixa de ser parede). As duas metades,
+      # como na âncora do app: o papel CONECTA, e tem a forma certa.
+      - name: Conferir o papel do admin (conecta, BYPASSRLS sim, SUPERUSER não)
+        run: |
+          set -e
+          URL_ADMIN="postgresql://zyma_admin:zyma_ci@localhost:5432/zyma_ci"
+          PAPEL=$(psql "$URL_ADMIN" -At -c "select current_user")
+          echo "conectado como: $PAPEL"
+          test "$PAPEL" = "zyma_admin"
+          BYPASS=$(psql "$URL_ADMIN" -At \
+            -c "select rolbypassrls from pg_roles where rolname = 'zyma_admin'")
+          echo "tem BYPASSRLS? $BYPASS"
+          test "$BYPASS" = "t"
+          SUPER=$(psql "$URL_ADMIN" -At \
+            -c "select rolsuper from pg_roles where rolname = 'zyma_admin'")
+          echo "e SUPERUSER? $SUPER"
+          test "$SUPER" = "f"
+
+      # ✅ 30/08/2026 — `apps/admin` ENTROU com banco (B470). A nota que ficava
+      # aqui ("ligá-los acenderia o papel errado") era verdadeira e morreu pela
+      # raiz: o job agora provisiona o `zyma_admin` com o MESMO allowlist de
+      # produção, e a `DATABASE_URL` deste passo aponta para ele — os três
+      # `.db.test.ts` do admin (`ia-auditoria`, `ia-leitura`,
+      # `assinaturas-consumo`) saem do skip e rodam sob o papel certo. A
+      # `DIRECT_URL` (owner do contêiner) continua sendo o instrumento de
+      # fixture que esses arquivos já usam.
+      - name: Testes do admin (com RUN_DB_TESTS=1 e papel zyma_admin)
+        env:
+          DATABASE_URL: postgresql://zyma_admin:zyma_ci@localhost:5432/zyma_ci
+        run: pnpm --filter admin test
+
+      - name: Testes do web (com banco)
+        run: pnpm --filter web test
+
+      # ⚠️ ACRESCENTADOS EM 20/08/2026 (mesma razão do job acima): 706 casos do
+      # `core` e 519 do `contracts` — que é onde mora a aritmética de custo de
+      # IA — não rodavam em PR nenhum.
+      #
+      - name: Testes do core
+        run: pnpm --filter @repo/core test
+
+      - name: Testes do contracts
+        run: pnpm --filter @repo/contracts test
+
+      # ✅ 29/08/2026 — `@repo/db` ENTROU. Esta linha dizia *"fica FORA deste
+      # job de propósito … o dia em que houver banco de CI, entra aqui com a
+      # flag ligada, nunca sem ela"*. O dia chegou, e a condição foi cumprida
+      # ao pé da letra: o serviço acima é o banco, e `RUN_DB_TESTS=1` está no
+      # `env` do job.
+      #
+      # ⚠️ É onde mora a trava da policy de `SignatureAttempt` (`AC-4.1.5`) —
+      # um dos 36 casos que o gate de discriminação achou fora do CI.
+      - name: Testes do db (com RUN_DB_TESTS=1 e papel zyma_app)
+        run: pnpm --filter @repo/db test

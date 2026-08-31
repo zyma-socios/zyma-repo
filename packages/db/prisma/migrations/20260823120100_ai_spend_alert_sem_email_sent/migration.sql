@@ -1,0 +1,39 @@
+-- ============================================================================
+-- AiSpendAlert: sai a coluna `emailSent` (SPEC-ASSISTENTE-IA Sprint 7, D154).
+-- ============================================================================
+--
+-- ⚠️ ESTA MIGRATION CONSERTA A ANTERIOR, ESCRITA MINUTOS ANTES, E FICA NO
+-- HISTÓRICO DE PROPÓSITO. A regra desta base é dura e vale aqui: migration
+-- aplicada não se edita — nem quando a única aplicação é o banco de dev de quem
+-- escreveu. Corrigir por cima faria o checksum divergir do que já rodou; corrigir
+-- por outra migration deixa os dois passos legíveis para quem vier depois.
+--
+-- O DEFEITO: `emailSent BOOLEAN DEFAULT false` só teria valor se pudesse virar
+-- `true`, e a MESMA migration que a criou revogou `UPDATE` do `zyma_app` — que é
+-- justamente quem escreve a linha. A coluna nasceu impossível de atualizar.
+--
+-- E o conserto NÃO é devolver o `UPDATE`. A ordem correta das operações é:
+--
+--   1. INSERT reivindica o limiar (o UNIQUE mata a corrida: quem perde recebe
+--      23505 e não manda nada);
+--   2. só então o e-mail é enviado.
+--
+-- Inverter os dois para poder gravar o desfecho junto reabriria a corrida que a
+-- tabela existe para fechar — duas requisições simultâneas mandariam dois
+-- e-mails. E conceder `UPDATE (emailSent)` por coluna faria o
+-- `check-app-write-grants.mts` reprovar: ele lê `has_table_privilege`, que
+-- responde "sim" quando há permissão em QUALQUER coluna, e a tabela deixaria de
+-- ser append-only aos olhos do guard — com razão, porque append-only com uma
+-- coluna editável não é append-only.
+--
+-- ONDE O DESFECHO DO ENVIO PASSA A VIVER: no log e no Sentry, por
+-- `captureIssue`. É observabilidade de uma entrega de terceiro, não fato de
+-- negócio. O FATO — o teto foi cruzado — é a linha, e ela continua fail-closed:
+-- o alerta é fail-open, mas o registro do cruzamento não.
+--
+-- ROLLBACK:
+--   ALTER TABLE "AiSpendAlert" ADD COLUMN "emailSent" BOOLEAN NOT NULL DEFAULT false;
+-- (e leia os dois parágrafos acima antes, porque a coluna volta igualmente inerte)
+-- ----------------------------------------------------------------------------
+
+ALTER TABLE "AiSpendAlert" DROP COLUMN "emailSent";

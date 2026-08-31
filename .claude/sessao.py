@@ -27,14 +27,21 @@ Instalação: copie esta pasta `.claude/` para o projeto e ligue os hooks
 em `.claude/settings.json` (modelo em `settings.json.exemplo`, ao lado).
 Sem os hooks ligados o script não faz nada sozinho — é opt-in.
 
-Sessões simultâneas no mesmo repo: a segunda a abrir tranca a primeira,
+Sessões simultâneas na MESMA árvore: a segunda a abrir tranca a primeira,
 que precisará rodar o painel de novo. É deliberado — na dúvida, o script
 erra para o lado de perguntar.
+
+Sessões em WORKTREES DIFERENTES do mesmo repo NÃO se trancam (ver
+`marcador()`). Era o caso que faltava: o repo já tinha três worktrees de
+gate vivos e o marcador tinha nome fixo, então abrir uma sessão no
+worktree derrubava a sessão da árvore principal no meio do trabalho.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -53,6 +60,48 @@ def raiz():
     return Path(os.environ.get("CLAUDE_PROJECT_DIR", ".")).resolve()
 
 
+def _e_worktree_ligado(r):
+    """True se `r` é um worktree LIGADO, não a árvore principal.
+
+    Em worktree ligado, `--git-dir` aponta para
+    `<principal>/.git/worktrees/<nome>` e `--git-common-dir` para
+    `<principal>/.git`; na árvore principal os dois coincidem. É a
+    detecção que o próprio git oferece, sem parsear caminho na unha.
+    """
+    try:
+        g = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=r,
+                           capture_output=True, text=True, check=True).stdout.strip()
+        c = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=r,
+                           capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return bool(g) and bool(c) and Path(g).resolve() != Path(c).resolve()
+
+
+def marcador(r=None):
+    """Onde mora a trava DESTA árvore de trabalho.
+
+    O problema que isto resolve, medido num repo real: o marcador tinha
+    nome fixo (`.claude/.sessao-aberta.json`) e o repo tinha três
+    worktrees de gate vivos. Duas sessões em árvores diferentes — que são
+    trabalhos genuinamente independentes, cada um com seu checkout —
+    disputavam o MESMO arquivo, e a segunda a abrir derrubava a primeira
+    no meio do trabalho.
+
+    A árvore principal mantém o nome de sempre (nada muda para quem já
+    usa). Worktree ligado ganha um sufixo derivado do próprio caminho, e
+    aí as travas param de se ver.
+
+    O que NÃO muda: duas sessões na mesma árvore continuam se trancando.
+    Ali elas editam os mesmos arquivos, e a trava é justamente o ponto.
+    """
+    r = r if r is not None else raiz()
+    if not _e_worktree_ligado(r):
+        return r / MARCADOR
+    chave = hashlib.sha256(str(r).encode("utf-8")).hexdigest()[:8]
+    return r / ".claude" / f".sessao-aberta-{chave}.json"
+
+
 def _secao(texto, titulo):
     """Extrai uma seção `## <titulo>` do markdown, até o próximo `## `."""
     padrao = re.compile(rf"^##\s+{re.escape(titulo)}.*?$", re.MULTILINE | re.IGNORECASE)
@@ -62,6 +111,22 @@ def _secao(texto, titulo):
     resto = texto[m.end():]
     fim = re.search(r"^##\s", resto, re.MULTILINE)
     return (resto[: fim.start()] if fim else resto).strip()
+
+
+def handoff(r):
+    """Primeira linha do docs/HANDOFF.md, se houver um aberto.
+
+    Handoff é o bilhete de meio de sprint que atravessa um reset de
+    contexto. Quem retoma precisa saber que ele existe ANTES de reabrir a
+    SPEC — é o doc mais fresco sobre "onde paramos".
+    """
+    caminho = r / "docs" / "HANDOFF.md"
+    if not caminho.is_file():
+        return None
+    for linha in caminho.read_text(encoding="utf-8", errors="replace").splitlines():
+        if linha.strip() and not linha.lstrip().startswith("<!--"):
+            return linha.lstrip("# ").strip()[:110]
+    return "(HANDOFF.md vazio)"
 
 
 def diagnostico():
@@ -89,6 +154,10 @@ def diagnostico():
                 "`sincronizar-docs` deveria mantê-la viva: crie-a no "
                 "fechamento de hoje."
             )
+        h = handoff(r)
+        if h:
+            linhas.append("**Handoff aberto (docs/HANDOFF.md):** " + h
+                          + "\n  Leia-o ANTES da SPEC: é o mais fresco sobre onde paramos.")
         if not _secao(t, "Composição"):
             faltando.append(
                 "`AGENTS.md` não tem o bloco **## Composição** (normas por "
@@ -116,6 +185,20 @@ def diagnostico():
             )
     else:
         linhas.append("**SPECs**: nenhuma em `docs/specs/`.")
+
+    # Conformidade da INSTALAÇÃO e do CI — o que só era conferido no
+    # fechamento. Falha ABERTO: qualquer problema aqui vira silêncio, nunca
+    # sessão travada. O import é tolerante porque o `verificar_projeto.py`
+    # é opcional no projeto.
+    try:
+        from verificar_projeto import conformidade_curta
+        rotulo, achados = conformidade_curta(r)
+        if rotulo:
+            linhas.append(f"**Tipo de projeto**: {rotulo}")
+        if achados:
+            faltando += achados
+    except Exception:
+        pass
 
     return linhas, faltando
 
@@ -229,7 +312,7 @@ def texto_de_abertura():
 
 
 def cmd_contexto():
-    alvo = raiz() / MARCADOR
+    alvo = marcador()
     alvo.unlink(missing_ok=True)  # sessão nova nasce trancada
     print(json.dumps({
         "hookSpecificOutput": {
@@ -240,13 +323,148 @@ def cmd_contexto():
     return 0
 
 
+def _nega(motivo):
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": motivo,
+        }
+    }, ensure_ascii=False))
+    return 0
+
+
+def _resultado_da_escrita(entrada):
+    """O conteúdo que o arquivo TERIA depois desta ferramenta.
+
+    Write traz o texto inteiro; Edit traz a troca. Reconstruir o resultado
+    é o que permite decidir ANTES de gravar — verificador que roda depois
+    depende de alguém lembrar de rodá-lo, e foi assim que um sprint fechou
+    sem gate nenhum.
+    """
+    ti = entrada.get("tool_input") or {}
+    caminho = ti.get("file_path", "")
+    if not caminho:
+        return None, None
+    alvo = Path(caminho)
+    if "content" in ti:
+        return alvo, ti["content"]
+    if "old_string" in ti and "new_string" in ti:
+        try:
+            atual = alvo.read_text(encoding="utf-8")
+        except OSError:
+            return alvo, None
+        return alvo, atual.replace(ti["old_string"], ti["new_string"])
+    return alvo, None
+
+
+def _trava_do_done(entrada):
+    """Nega a escrita que marca sprint `done` sem prova de gate.
+
+    Só olha SPEC.json e só se importa com `done` — qualquer outra edição
+    passa direto. Falha ABERTO de propósito: se não der para parsear o
+    resultado, não bloqueia (trava que chuta vira trava desligada).
+    """
+    alvo, novo = _resultado_da_escrita(entrada)
+    if alvo is None or novo is None:
+        return None
+    partes = [x.lower() for x in alvo.parts]
+    if alvo.suffix != ".json" or "specs" not in partes or '"done"' not in novo:
+        return None
+    try:
+        spec = json.loads(novo)
+    except ValueError:
+        return None
+    try:
+        from verificar_projeto import gates_sem_prova
+    except ImportError:
+        return None
+    # ☠️ SÓ O QUE ESTA EDIÇÃO MUDA.
+    #
+    # A primeira versão desta trava olhava o arquivo INTEIRO: se a SPEC
+    # continha qualquer `done` sem prova, toda escrita nela era negada —
+    # inclusive uma que não tocasse em `progress`. Medido numa base real:
+    # 23 sprints `done` com gates declarados e `gates_executados` vazio, o
+    # que tornaria a SPEC literalmente INEDITÁVEL. Trava que impede o
+    # trabalho legítimo é trava que alguém desliga, e aí ela não protege
+    # mais nada.
+    #
+    # O contrato certo é sobre a TRANSIÇÃO: só bloqueia o sprint que ESTA
+    # edição está levando para `done` (ou cujo registro de prova ela está
+    # piorando). Dívida legada continua aparecendo — no `verificar_projeto`
+    # e no `spec_audit`, que é onde ela deve ser paga — sem sequestrar o
+    # teclado de quem está trabalhando em outra coisa.
+    antes = []
+    try:
+        anterior = json.loads(alvo.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        anterior = None
+    if anterior is not None:
+        antes = gates_sem_prova(anterior)
+    ja_existia = {(sid, m) for sid, m, _ in antes}
+
+    achados = [a for a in gates_sem_prova(spec)
+               if (a[0], a[1]) not in ja_existia]
+
+    # Dos que sobraram, só severidade `erro` bloqueia. `contra` AUSENTE é
+    # aviso — registro legado não ganha o campo retroativamente. O que
+    # bloqueia é a afirmação INCONSISTENTE: gates do mesmo sprint que
+    # mediram commits diferentes (o bug real das rodadas 19–21).
+    problemas = [(sid, m) for sid, m, sev in achados if sev == "erro"]
+    avisos = [(sid, m) for sid, m, sev in achados if sev != "erro"]
+    if not problemas:
+        return None
+    linhas = [
+        "Escrita bloqueada: esta edição marca sprint como `done` sem prova de "
+        "que os gates rodaram.",
+        "",
+    ]
+    for sid, motivo in problemas[:8]:
+        linhas.append(f"- sprint {sid}: {motivo}")
+    linhas += [
+        "",
+        "Declarar gate não é rodar gate. Rode cada gate do sprint e registre "
+        "em `gates_executados`:",
+        '  {"gate": "testar-sistema:features", "quando": "AAAA-MM-DD", '
+        '"resultado": "verde", "evidencia": "npm test → 42 passed, 0 failed", '
+        '"contra": "<git rev-parse HEAD>"}',
+        "",
+        "O `contra` é o commit que o gate MEDIU. Sem ele, três gates da mesma "
+        "leva já reprovaram uma árvore que não era mais o HEAD — dois pelo "
+        "defeito que o commit seguinte tinha consertado.",
+        "",
+        "E `done` é veredito do `evaluator`, não seu: rode o agente, guarde o "
+        "relatório e cite-o em `evaluator_relatorio`.",
+        "",
+        "Gate que não se aplica a este sprint sai de `gates` COM o dono junto — "
+        "não fica declarado e não rodado.",
+    ]
+    if avisos:
+        linhas += ["", f"(+{len(avisos)} aviso[s] que não bloqueiam: "
+                       f"{avisos[0][1]})"]
+    return "\n".join(linhas)
+
+
 def cmd_gate():
-    if (raiz() / MARCADOR).exists():
-        return 0  # sessão aberta pelo ritual — segue a vida
     try:
         entrada = json.loads(sys.stdin.read() or "{}")
     except ValueError:
         entrada = {}
+
+    # A trava do `done` vale SEMPRE — inclusive com a sessão já aberta. A
+    # outra trava (o ritual de abertura) some depois do --abrir; esta não
+    # pode sumir, porque o fechamento indevido acontece justamente no fim,
+    # com a sessão aberta há horas.
+    motivo_done = _trava_do_done(entrada)
+    if motivo_done:
+        return _nega(motivo_done)
+
+    return _cmd_gate_ritual(entrada)
+
+
+def _cmd_gate_ritual(entrada):
+    if marcador().exists():
+        return 0  # sessão aberta pelo ritual — segue a vida
     caminho = (entrada.get("tool_input") or {}).get("file_path", "")
 
     _, faltando = diagnostico()
@@ -266,18 +484,11 @@ def cmd_gate():
     if faltando:
         motivo += ["", "Já detectado neste projeto:"] + [f"- {f}" for f in faltando]
 
-    print(json.dumps({
-        "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": "\n".join(p for p in motivo if p != ""),
-        }
-    }, ensure_ascii=False))
-    return 0
+    return _nega("\n".join(p for p in motivo if p != ""))
 
 
 def cmd_abrir(args):
-    alvo = raiz() / MARCADOR
+    alvo = marcador()
     alvo.parent.mkdir(parents=True, exist_ok=True)
     alvo.write_text(json.dumps({
         "aberta_em": datetime.now().isoformat(timespec="seconds"),
@@ -298,10 +509,10 @@ def cmd_status():
     não um relatório. O detalhe de cada item mora no arquivo dele.
     """
     r = raiz()
-    marcador = r / MARCADOR
-    if marcador.exists():
+    alvo = marcador(r)
+    if alvo.exists():
         try:
-            d = json.loads(marcador.read_text(encoding="utf-8"))
+            d = json.loads(alvo.read_text(encoding="utf-8"))
             extra = " · ".join(f"{k}={v}" for k, v in d.items() if v)
         except (ValueError, OSError):
             extra = "(marcador ilegível)"
@@ -310,6 +521,9 @@ def cmd_status():
         print("Sessão   🔴 TRANCADA — rode o `painel` e depois `--abrir`.")
 
     proxima = None
+    h = handoff(r)
+    if h:
+        print(f"Handoff  📄 {h}")
     ativo = sprint_ativo(r)
     if ativo:
         arq, spec, s = ativo
@@ -318,6 +532,12 @@ def cmd_status():
               f"{prog} · {arq.name}")
         if s.get("entregavel"):
             print(f"         entregável: {str(s['entregavel'])[:90]}")
+
+        if h and prog == "done":
+            print("         ⚠️ handoff aberto com sprint `done` — o "
+                  "`sincronizar-docs` não absorveu nem apagou o HANDOFF.md")
+            proxima = ("Rodar `sincronizar-docs`: absorver o docs/HANDOFF.md "
+                       "(decisão → D*, lição → Não repetir) e apagá-lo.")
 
         gates = s.get("gates") or []
         if gates:

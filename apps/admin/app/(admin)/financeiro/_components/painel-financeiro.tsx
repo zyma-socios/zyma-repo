@@ -144,6 +144,21 @@ export function Painel({
             rotulo={`Ir para ${nomeDoMes(anterior)}`}
           >
             <ChevronLeft aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+            {/*
+              ☠️ ESTE `capitalize` ESTÁ CERTO, E OS DE `nomeDoMes` NÃO ESTAVAM.
+
+              `mesCurto` devolve **uma palavra** (`"jul."`), e `capitalize`
+              maiusculiza toda palavra — com uma só, ele faz exatamente o que se
+              quer. `nomeDoMes` devolve TRÊS (`"julho de 2026"`), e ali o mesmo
+              utilitário imprimia **"Julho De 2026"**, com a preposição no meio.
+
+              ⛔ Não "uniformize" os dois. O B419 foi medido no navegador
+              (`textContent` × `innerText` × `getComputedStyle`) e trocado por
+              `first-letter:uppercase` **só nos quatro spans de `nomeDoMes`**. É
+              a régua do `formato.ts` dos custos: *maiúscula é decisão de FRASE,
+              não de dado* — e trocar os certos junto é a forma do B309, que
+              consertou dois erros criando oito.
+            */}
             <span className="capitalize sm:hidden">{mesCurto(anterior)}</span>
             {/*
               ⚠️ B278(a) — `whitespace-nowrap` na JANELA DE 5px QUE A SONDA ACHOU.
@@ -156,10 +171,10 @@ export function Painel({
               faixa. Encostar é melhor que quebrar — um mês em duas linhas não
               parece rótulo de navegação, parece defeito.
             */}
-            <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(anterior)}</span>
+            <span className="hidden whitespace-nowrap first-letter:uppercase sm:inline">{nomeDoMes(anterior)}</span>
           </LinkDeMes>
 
-          <span className="text-small font-semibold capitalize text-text">
+          <span className="text-small font-semibold first-letter:uppercase text-text">
             {nomeDoMes(periodo)}
           </span>
 
@@ -176,7 +191,7 @@ export function Painel({
               title="O mês seguinte ainda não começou"
             >
               <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-              <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <span className="hidden whitespace-nowrap first-letter:uppercase sm:inline">{nomeDoMes(proximo)}</span>
               <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
             </span>
           ) : (
@@ -185,7 +200,7 @@ export function Painel({
               rotulo={`Ir para ${nomeDoMes(proximo)}`}
             >
               <span className="capitalize sm:hidden">{mesCurto(proximo)}</span>
-              <span className="hidden whitespace-nowrap capitalize sm:inline">{nomeDoMes(proximo)}</span>
+              <span className="hidden whitespace-nowrap first-letter:uppercase sm:inline">{nomeDoMes(proximo)}</span>
               <ChevronRight aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
             </LinkDeMes>
           )}
@@ -219,17 +234,52 @@ export function Painel({
 
           `sm:w-auto` devolve a largura ao conteúdo assim que o rótulo volta.
         */}
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="ml-auto h-11 w-11 shrink-0 sm:h-9 sm:w-auto"
-        >
-          <Link href="/financeiro/custos" aria-label="Custos variáveis">
-            <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
-            <span className="hidden sm:inline">Custos variáveis</span>
-          </Link>
-        </Button>
+        {/*
+          ⚠️ SPRINT 7 — A SEGUNDA ENTRADA ENTROU AQUI, E O COMENTÁRIO ACIMA DIZ
+          QUE ISTO É PERIGOSO. Ele está certo, e por isso a decisão foi MEDIDA
+          antes de ser tomada, não deduzida.
+
+          A régua é a do `AC-6.1.5` do sprint 6, que reprovou DUAS vezes por
+          exatamente este movimento: um controle novo posto numa fileira que
+          parecia ter espaço. Lá o teste de fonte aprovava a geometria errada,
+          porque comparava o botão com um slot de ícone que aquele cartão não
+          tinha.
+
+          O que foi medido na bancada, a 375px, está no relatório do gate de
+          design daquele sprint; a bancada que despeja esta fileira é a
+          `ia-bancada.gate.test.tsx` (cenários `faixa-de-acoes*`) — o nome
+          `financeiro-faixa-de-acoes.test.tsx` que este comentário citava nunca
+          existiu.
+          ⛔ Quem acrescentar um TERCEIRO controle aqui mede de novo antes — a
+          folga desta fileira não é infinita, e ela já foi gasta duas vezes.
+
+          ☠️ MEDIDO EM 30/08/2026 (gate de design do sprint 5 do ICP, bancada
+          `assinaturas-bancada.gate.test.tsx` + folha compilada no navegador):
+          o TERCEIRO controle NÃO CABE. A 375px até cabe (três alvos de 44px na
+          linha, 8px de folga) — mas a partir de 640px, com os três rótulos
+          visíveis, a nav de mês é espremida a 157,6px: o link do mês anterior
+          colapsa a LARGURA ZERO e o mês central quebra em três linhas. E a
+          folga desta fileira a 640px com DOIS controles é de 24,7px (medição
+          do sprint 7) — não existe terceiro controle com menos de 25px. Por
+          isso o atalho para `/financeiro/assinaturas` decidido na nota
+          `ponto_de_entrada_da_5_2` NÃO foi adicionado: a página se alcança por
+          URL e breadcrumb. Se um dia entrar, é com outro desenho (overflow,
+          rótulo só em xl…) — decisão de design, não de folga.
+        */}
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button asChild variant="ghost" size="sm" className="h-11 w-11 sm:h-9 sm:w-auto">
+            <Link href="/financeiro/ia" aria-label="Custo de IA">
+              <Sparkles aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+              <span className="hidden sm:inline">Custo de IA</span>
+            </Link>
+          </Button>
+          <Button asChild variant="ghost" size="sm" className="h-11 w-11 sm:h-9 sm:w-auto">
+            <Link href="/financeiro/custos" aria-label="Custos variáveis">
+              <SlidersHorizontal aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
+              <span className="hidden sm:inline">Custos variáveis</span>
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {/*

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
+  CANCELAMENTO_SEM_CONFIRMACAO,
   CANCEL_REASON_LABEL,
   CancelReasonSchema,
   type CancelReason,
@@ -28,6 +29,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
+import { chamarAction } from "@/lib/chamar-action";
 import { cancelEncounter } from "@/lib/actions/prontuario";
 
 /**
@@ -61,17 +63,58 @@ export function CancelEncounterDialog({
   const needsNote = reason === "OUTRO";
   const canSubmit = !!reason && (!needsNote || note.trim().length > 0);
 
+  /**
+   * ☠️ HANDLER CUJO CAMINHO FELIZ NAVEGA — a subclasse nomeada no docblock do
+   * `connect()` (`signature-panel.tsx`). **B446**, fatia 4a.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita**.
+   * Server action falha também ANTES de chegar ao servidor (rede caiu, deploy
+   * trocou no meio, resposta não desserializa), e aí não existe `{ ok: false }`
+   * que chegue — existe uma promessa descartada, um botão preso e o médico sem
+   * nada na tela.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 A TRAVA CAI EM TODOS OS DESFECHOS, INCLUSIVE NO SUCESSO — e aqui a
+   * resposta é a OPOSTA à do `connect()`.
+   *
+   * A pergunta da subclasse é *o componente sobrevive à navegação?*. Duas
+   * medições (28/08/2026, `next@16.2.12`, lidas do pacote instalado):
+   *
+   *   • `router.push` é `startTransition(() => dispatchNavigateAction(…))`
+   *     (`app-router-instance.js:343-354`) — retorna na hora e **não desmonta
+   *     nada**. A tela antiga fica montada e interativa enquanto a transição
+   *     pende.
+   *   • O caminho feliz daqui chama `onOpenChange(false)` ANTES de navegar, e o
+   *     `DialogContent` do Radix desmonta — o **botão sai do documento**, medido
+   *     na grade. Mas o COMPONENTE fica, com o `pending` dele.
+   *
+   * ⛔ Por isso o `setPending(false)` fica onde está, antes do desvio: com a
+   * trava presa, quem reabrir o diálogo durante a transição encontra um botão
+   * morto em "Carregando…". No `connect()` a trava permanece porque
+   * `window.location.href` entrega a página ao navegador e um segundo clique
+   * começaria uma segunda autorização no PSC; aqui não há artefato a duplicar —
+   * `cancellationOutcome` recusa `alreadyCanceled`, então repetir CONVERGE.
+   * **Uniformizar os dois por simetria quebraria um dos dois lados.**
+   */
   async function submit() {
     if (!canSubmit) return;
     setPending(true);
-    const res = await cancelEncounter({
-      sessionId,
-      reason,
-      note: note.trim() || undefined,
-    });
+    const res = await chamarAction(
+      () => cancelEncounter({ sessionId, reason, note: note.trim() || undefined }),
+      {
+        /* LEITURA apesar do verbo: repetir converge, não cria segundo
+           cancelamento. Sem gesto — não há o que conferir numa tela que está
+           indo embora, e a própria recusa da segunda tentativa é a resposta. */
+        semResposta: CANCELAMENTO_SEM_CONFIRMACAO,
+        rotulo: "cancelar-encontro",
+      },
+    );
     setPending(false);
-    if (!res.ok) {
-      toast.error(res.error);
+    if (!res || !res.ok) {
+      /* `null` quer dizer *o médico já foi avisado pelo helper* — um segundo
+         toast aqui seria a mesma janela contada duas vezes. */
+      if (res) toast.error(res.error);
       return;
     }
     toast.success("Encontro cancelado.");

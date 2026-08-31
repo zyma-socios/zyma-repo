@@ -63,6 +63,23 @@ const DEV_UNLIMITED: ResolvedEntitlements = {
   free_secretaries: "unlimited",
   ai_consults_per_month: "unlimited",
   ai_imports_per_month: "unlimited",
+  /*
+   * ⚠️ ESTE `"unlimited"` NÃO É PRECEDENTE, e a distinção importa: nenhum PLANO
+   * dá assistente ilimitado, nem o Pro (D112/D113). Aqui é a fuga de dev sem
+   * Stripe, onde o bloco inteiro abre o app — e a capacidade nova segue a regra
+   * do bloco em vez de virar a única exceção dentro dele. Quem for copiar um
+   * valor daqui para `planEntitlementsFromCatalog` está copiando do lugar
+   * errado: os valores de plano saem de `PLANS`.
+   */
+  ai_assistant_messages_per_month: "unlimited",
+  /*
+   * ⚠️ Como a de cima, NÃO é precedente (nenhum plano dá assinatura ilimitada
+   * — o tipo do catálogo nem permite): é a fuga de dev sem Stripe, e a chave
+   * segue a regra do bloco. E o `"unlimited"` daqui NÃO desliga o disjuntor
+   * global (`SIGNATURE_MONTHLY_HARD_CAP`): as duas camadas são independentes,
+   * e a credencial não tem exceção de ambiente (D57).
+   */
+  max_signatures_per_month: "unlimited",
 };
 
 const zeroResolution = (planId: PlanId | null): EntitlementResolution => ({

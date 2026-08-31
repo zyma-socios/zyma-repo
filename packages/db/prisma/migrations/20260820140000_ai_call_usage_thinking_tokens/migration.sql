@@ -1,0 +1,87 @@
+-- ============================================================================
+-- AiCallUsage.thinkingTokens — quanto da SAÍDA cobrada foi raciocínio
+-- (SPEC-ASSISTENTE-IA Sprint 2, feature 2.3 — D110; fecha a **B388**).
+-- ============================================================================
+--
+-- POR QUE ESTA MIGRATION EXISTE
+--
+-- `packages/core/src/adapters/gemini-llm.ts` declarava a forma do `usageMetadata`
+-- À MÃO — não há SDK do Gemini neste projeto, a chamada é `fetch` cru — e a forma
+-- declarada de memória não tinha `thoughtsTokenCount`. Nos modelos Gemini com
+-- pensamento esse campo é COBRADO e vem FORA do `candidatesTokenCount` que o
+-- adapter usava como `outputTokens`.
+--
+-- Medido na API real com a chave do projeto, em 2026-08-20, `gemini-3.5-flash`:
+--
+--     {"promptTokenCount":6, "candidatesTokenCount":1,
+--      "thoughtsTokenCount":111, "totalTokenCount":118}
+--
+-- 6 + 1 + 111 = 118. A primeira medição real teria gravado **1 token de saída
+-- onde o Google cobrou 112**.
+--
+-- ⚠️ E A POLARIDADE É INVERTIDA ENTRE PROVEDORES — é o que esta coluna precisa
+-- registrar sem virar armadilha para quem vier depois:
+--
+--   · Gemini: raciocínio FORA do `candidatesTokenCount` ⇒ havia dinheiro perdido.
+--   · Anthropic: `output_tokens` permanece o total inclusivo e autoritativo para
+--     cobrança (`@anthropic-ai/sdk@0.104.2`, `resources/messages/messages.d.ts`,
+--     `OutputTokensDetails`, linhas ~836-848: *"Always ≤ `output_tokens`"*) ⇒
+--     nada estava perdido.
+--
+-- O QUE ESTA COLUNA **NÃO** É (decisão do dono, letra B)
+--
+-- Ela NÃO é uma quinta parcela de custo. `thinkingTokens` é um SUBCONJUNTO
+-- INFORMATIVO de `outputTokens`, e a aritmética de `custoEmMicros` NÃO muda:
+-- somá-la ao custo cobraria o raciocínio duas vezes, porque `outputTokens` passa
+-- a incluí-lo nos dois provedores. Ela responde "quanto do que pagamos foi
+-- pensamento" — a pergunta que decide trocar de modelo — e nada mais.
+--
+-- Invariante gravada em teste nos dois adapters: `thinkingTokens <= outputTokens`.
+--
+-- POR QUE `NOT NULL DEFAULT 0` E NÃO NULÁVEL
+--
+-- As linhas que já existem são de chamadas a modelos sem pensamento. Para elas 0
+-- é a resposta CERTA, não "desconhecido" — nulável convidaria a soma do relatório
+-- a virar `NULL` e a coluna a mentir de um jeito silencioso, que é a classe de
+-- falha que a D110 existe para eliminar. E `DEFAULT 0` mantém o `ADD COLUMN`
+-- instantâneo no Postgres 11+ (sem rewrite da tabela).
+--
+-- MIGRATION ADITIVA: só `ADD COLUMN`. Nenhuma coluna existente é tocada, nenhum
+-- índice muda, nenhuma policy de RLS muda, nenhum dado é reescrito.
+--
+-- ⚠️ GRANTS: NADA A FAZER, e isto foi CONFERIDO, não presumido. O muro da B385
+-- (`20260820130200`) é `REVOKE UPDATE, DELETE ON "AiCallUsage" FROM zyma_app` —
+-- privilégio de TABELA, não de coluna. Coluna nova herda o estado da tabela: o
+-- `zyma_app` continua com INSERT+SELECT e sem UPDATE/DELETE, e `AiCallUsage`
+-- continua fora de `TABELAS_SO_LEITURA` (ela é append-only, não leitura-só).
+-- O guard `check-app-write-grants.mts` e o guard de classe
+-- `packages/db/test/append-only-tem-muro.test.ts` seguem valendo sem alteração.
+--
+-- ⚠️ SQL GERADO PELA FORMA OFFLINE do AGENTS.md, sem conectar em banco nenhum:
+--
+--   prisma migrate diff \
+--     --from-schema-datamodel <cópia do schema ANTES desta coluna>.prisma \
+--     --to-schema-datamodel prisma/schema.prisma --script
+--
+-- NUNCA com `--shadow-database-url`: foi assim que o banco deste projeto foi
+-- APAGADO em 06/08/2026. O hook `.claude/hooks/bloqueia-reset-de-banco.mjs`
+-- barra a flag, e o motivo inteiro está no AGENTS.md.
+--
+-- ROLLBACK (escrito ANTES de aplicar — AC-2.1.5). Rode como owner:
+--
+--     ALTER TABLE "AiCallUsage" DROP COLUMN "thinkingTokens";
+--
+-- Reversível sem perda de dado de custo: `costMicros`, `inputTokens`,
+-- `outputTokens` e os dois de cache não dependem desta coluna, e o custo já está
+-- carimbado (D110) — derrubá-la devolve exatamente o schema anterior.
+--
+-- ⚠️ O QUE O ROLLBACK **NÃO** DESFAZ, e precisa ser dito: os `outputTokens` das
+-- chamadas GRAVADAS DEPOIS desta migration já incluem o raciocínio do Gemini, e
+-- continuarão incluindo (o conserto está no adapter, não na coluna). Voltar a
+-- coluna perde a DISCRIMINAÇÃO, não o total cobrado — que é o número que a
+-- fatura confere. Quem reverter perde a resposta de "quanto foi pensamento",
+-- nunca a de "quanto custou".
+-- ----------------------------------------------------------------------------
+
+-- AlterTable
+ALTER TABLE "AiCallUsage" ADD COLUMN     "thinkingTokens" INTEGER NOT NULL DEFAULT 0;

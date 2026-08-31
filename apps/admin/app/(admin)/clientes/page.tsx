@@ -3,12 +3,14 @@ import { CircleAlert, SearchX, Users } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/alert";
 import { SUBSCRIPTION_STATUS_LABEL } from "@repo/contracts";
 import { listClients } from "@/lib/actions/clients";
+import { getStripeMode } from "@/lib/stripe-admin";
 import { PageHeader } from "../_components/page-header";
 import { ClientsPagination } from "./_components/clients-pagination";
 import { ClientsTable } from "./_components/clients-table";
 import { RetryButton } from "./_components/retry-button";
 import { SearchInput } from "./_components/search-input";
 import { SortSelect } from "./_components/sort-select";
+import { SuspensoesOrfas } from "./_components/suspensoes-orfas";
 import { StatusFilter } from "./_components/status-filter";
 import {
   buildClientsHref,
@@ -88,6 +90,16 @@ export default async function ClientesPage({
         description="Clínicas-cliente da Zyma: plano, status de assinatura e sinal de inadimplência."
       />
 
+      {/*
+        ⚠️ FORA da fronteira de suspense e SEM `key` de recorte, de propósito
+        (B83). Ele varre a conta do Stripe, e se estivesse dentro do bloco que
+        remonta a cada filtro, cada clique de "Próxima" e cada troca de status
+        custariam uma varredura NOVA — a mesma cota de rate limit que o checkout
+        dos clientes pagantes usa. É a lição que o bloco de cupons órfãos já
+        pagou uma vez, em `planos/page.tsx`.
+      */}
+      <SuspensoesOrfas modo={getStripeMode()} />
+
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
         <SearchInput totalResultados={result.ok ? result.data.total : null} />
         <StatusFilter />
@@ -106,6 +118,7 @@ export default async function ClientesPage({
             items={result.data.items}
             state={state}
             suspensos={new Set(result.data.suspensos)}
+            franquia={result.data.franquia}
           />
           <ClientsPagination
             state={state}

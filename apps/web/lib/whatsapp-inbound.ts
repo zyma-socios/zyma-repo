@@ -8,6 +8,7 @@ import {
 import type { WhatsAppInboundMessage } from "@repo/contracts";
 import { Prisma, prisma, withTenant } from "@repo/db";
 import { buildIntent, buildWhatsApp } from "@/lib/whatsapp";
+import { contextoDeConsumo } from "@/lib/ai-usage";
 import { escalateToClinic } from "@/lib/whatsapp-escalation";
 import * as copy from "@/lib/whatsapp-copy";
 
@@ -97,7 +98,18 @@ export async function handleInboundMessage(
 
   // 3. Intenção — fora de qualquer transação. SÓ o texto do paciente e o
   //    contexto de calendário viajam; nada de nome, id ou dado clínico.
-  const intent = await buildIntent().extract({
+  /*
+   * O contexto de consumo entra AQUI, na construção (D110). Antes desta fiação
+   * a chamada de intenção acontecia e NÃO era medida: o total de custo de IA do
+   * produto era PISO, não custo, e ninguém saberia — hoje piso = total só
+   * porque a `DEEPSEEK_API_KEY` está desligada.
+   *
+   * `refId` é a THREAD, não a mensagem: é a unidade que uma pessoa reconhece ao
+   * olhar o relatório ("quanto custou a conversa com este paciente").
+   */
+  const intent = await buildIntent(
+    contextoDeConsumo({ kind: "whatsapp_intent", tenantId, refId: thread.id }),
+  ).extract({
     message: message.text,
     today: agoraParts.date,
     now: agoraParts.time,

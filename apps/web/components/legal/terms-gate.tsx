@@ -14,7 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@repo/ui/dialog";
+import { ACEITE_SEM_CONFIRMACAO } from "@repo/contracts";
 import { recordTermsAcceptance } from "@/lib/actions/legal";
+import { chamarAction } from "@/lib/chamar-action";
 
 /**
  * Re-aceite de termos (Épico 7 §13): dialog BLOQUEANTE mostrado quando o
@@ -26,10 +28,40 @@ export function TermsGate({ version }: { version: string }) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
 
+  /**
+   * ☠️ **B446, fatia 8 — o call-site em que o silêncio TRANCAVA a pessoa fora do
+   * app, e não só a deixava em dúvida.**
+   *
+   * Este diálogo é bloqueante de propósito: `onEscapeKeyDown`,
+   * `onPointerDownOutside` e `onInteractOutside` com `preventDefault()`, e o
+   * botão de fechar escondido por CSS. A única saída é aceitar. Com a promessa
+   * rejeitando, o `setLoading(false)` da linha seguinte nunca rodava — o botão
+   * ficava em `loading`, o `Button` do DS neutraliza o `onClick` enquanto
+   * `loading`, e não sobrava saída nenhuma a não ser recarregar a página. Nas
+   * outras superfícies o silêncio custa hesitação; aqui custava o app inteiro.
+   * ⛔ O `chamarAction` **nunca rejeita**, então a linha de baixo roda sempre —
+   * é a razão de o helper não ter `destravar`, e é o que devolve a saída.
+   *
+   * ✅ **Classe de LEITURA, e a idempotência é de DESENHO**:
+   * `recordTermsAcceptance` faz `findFirst({ userId, version })` e só cria a
+   * linha de `TermsAcceptance` se não houver — o `AuditLog` fica sob o mesmo
+   * `!existing`. Aceitar de novo não produz um segundo aceite, e repetir é o
+   * único jeito de sair da dúvida.
+   *
+   * 🔴 **Por que a frase é PRÓPRIA e não a `CONTA_SEM_CONFIRMACAO`**: aqui o
+   * risco caro não é o registro duplicado — é a pessoa **acreditar que aceitou**
+   * e seguir usando o produto sobre um aceite que nunca existiu, quando é esse
+   * aceite que sustenta a base legal. O porquê inteiro está no docblock da
+   * `ACEITE_SEM_CONFIRMACAO`.
+   */
   async function accept() {
     setLoading(true);
-    const res = await recordTermsAcceptance();
+    const res = await chamarAction(() => recordTermsAcceptance(), {
+      semResposta: ACEITE_SEM_CONFIRMACAO,
+      rotulo: "termos-aceitar",
+    });
     setLoading(false);
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

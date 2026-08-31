@@ -13,7 +13,14 @@ export {
   type LogSink,
   type LoggerOptions,
 } from "./logger";
-export { REDACTED, SAFE_CONTEXT_KEYS, scrubContext, scrubError, scrubText } from "./scrub";
+export {
+  REDACTED,
+  SAFE_CONTEXT_KEYS,
+  safeErrorForTransport,
+  scrubContext,
+  scrubError,
+  scrubText,
+} from "./scrub";
 export {
   baseSentryOptions,
   scrubSentryEvent,

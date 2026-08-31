@@ -3,10 +3,12 @@ import type {
   AssistantMessage,
   AssistantToolCall,
   AssistantTurn,
+  AssistantUsage,
   ToolDefinition,
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
 import { AssistantError } from "../errors";
+import { ehContextoEstourado } from "../assistant/contexto-estourado";
 import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
 
 /**
@@ -26,9 +28,6 @@ import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
  */
 
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
-
-/** Chave gratuita, modelo barato — trocável por env como no `gemini-llm.ts`. */
-export const GEMINI_ASSISTANT_DEFAULT_MODEL = "gemini-2.0-flash";
 
 const DEFAULT_MAX_TOKENS = 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -69,6 +68,87 @@ interface GeminiResponse {
     promptTokenCount?: number;
     candidatesTokenCount?: number;
     cachedContentTokenCount?: number;
+    /**
+     * ☠️ B389 — O CAMPO QUE FALTAVA, E A PROCEDÊNCIA DELE, COM DATA.
+     *
+     * Não há SDK do Gemini neste projeto: a resposta é `JSON.parse` de `fetch`
+     * cru e esta forma é declarada À MÃO. Foi exatamente uma forma declarada de
+     * memória que criou a **B388** no adapter do scribe, e este arquivo era o
+     * gêmeo dela.
+     *
+     * **Medido na API real em 2026-08-20**, `gemini-3.5-flash`:
+     * `{"promptTokenCount":6,"candidatesTokenCount":1,"thoughtsTokenCount":111,"totalTokenCount":118}`
+     * — 6+1+111=118. É essa aritmética que PROVA que o raciocínio está FORA do
+     * `candidatesTokenCount`, em vez de acreditar na documentação.
+     */
+    thoughtsTokenCount?: number;
+  };
+}
+
+/**
+ * O `usageMetadata` do Gemini → `AssistantUsage` (B389).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ A POLARIDADE É INVERTIDA ENTRE PROVEDORES — NÃO "UNIFORME" OS DOIS
+ *
+ * `outputTokens` significa **o total cobrado como saída** nos dois adapters do
+ * assistente, e eles chegam a esse mesmo significado fazendo coisas OPOSTAS:
+ *
+ *   · Gemini    — `candidatesTokenCount` **exclui** o raciocínio, que vem em
+ *                 `thoughtsTokenCount`. A soma dos dois é o que o Google cobra.
+ *                 Ler só o primeiro é dinheiro perdido: medido, 112 tokens
+ *                 cobrados e **1** registrado.
+ *   · Anthropic — `output_tokens` já é o total inclusivo e autoritativo para
+ *                 cobrança; o raciocínio está DENTRO dele. Somar de novo seria
+ *                 contar duas vezes.
+ *
+ * Quem "uniformizar" os dois reabre a B388 num lado ou cria contagem dupla no
+ * outro. A assimetria está escrita nos DOIS arquivos de propósito.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ COAGIR PARA NÚMERO NÃO É PARANOIA (B393, pago uma vez no `gemini-llm`)
+ *
+ * O mapeamento protobuf→JSON serializa inteiro largo como STRING, e o `as { … }`
+ * do TypeScript é apagado em runtime. Se `candidatesTokenCount` vier `"200"`:
+ *
+ *   ("200" ?? 0) + (111 ?? 0)  ===  "200111"   ← concatena
+ *   ("1000" ?? 0) - (0 ?? 0)   ===  1000       ← coage
+ *
+ * A assimetria é o veneno: a entrada usa SUBTRAÇÃO e sobrevive; a saída usa SOMA
+ * e vira lixo. E o erro é sempre PARA BAIXO — mede-se menos do que se paga.
+ */
+export function medidaDoAssistenteGemini(
+  model: string,
+  usageMetadata:
+    | {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        cachedContentTokenCount?: number;
+        thoughtsTokenCount?: number;
+      }
+    | undefined,
+): AssistantUsage {
+  const num = (v: number | undefined): number | undefined =>
+    v === undefined ? undefined : Number(v);
+  const prompt = num(usageMetadata?.promptTokenCount);
+  const candidatos = num(usageMetadata?.candidatesTokenCount);
+  const raciocinio = num(usageMetadata?.thoughtsTokenCount);
+  const cacheRead = num(usageMetadata?.cachedContentTokenCount);
+
+  return {
+    provider: "gemini",
+    model,
+    inputTokens: prompt ?? 0,
+    /* É a SOMA — ver a polaridade acima. `?? 0` nos dois porque modelo que não
+       pensa não reporta `thoughtsTokenCount`, e modelo que gastou tudo pensando
+       (MAX_TOKENS no raciocínio) pode não reportar `candidatesTokenCount`. */
+    outputTokens: (candidatos ?? 0) + (raciocinio ?? 0),
+    // O Gemini não cobra escrita de cache implícito; só reporta leitura.
+    cacheWriteTokens: 0,
+    cacheReadTokens: cacheRead ?? 0,
+    /* Ausente continua ausente: `undefined` é "o provedor não disse", e `0` é
+       "disse que não pensou". Achatá-los aqui apagaria a diferença. */
+    ...(raciocinio !== undefined ? { thinkingTokens: raciocinio } : {}),
   };
 }
 
@@ -89,7 +169,35 @@ export class GeminiAssistantAdapter implements AssistantPort {
         "GeminiAssistantAdapter: nenhuma chave de API (opções ou GEMINI_API_KEYS).",
       );
     }
-    this.model = options.model ?? process.env.ASSISTANT_GEMINI_MODEL ?? GEMINI_ASSISTANT_DEFAULT_MODEL;
+    /*
+     * ☠️ O DEFAULT SAIU, E NÃO FOI TROCADO POR OUTRO (decisão do dono, 20/08).
+     *
+     * Era `gemini-2.0-flash`, e ele estava MORTO: **404 no `generateContent`**,
+     * medido por chamada real em 20/08/2026 — o mesmo modelo aposentado que
+     * derrubou o scribe no mesmo dia. Um default que dá 404 é pior que default
+     * nenhum: faz o adapter parecer configurado e falhar só na rede.
+     *
+     * ⚠️ NÃO foi substituído por um modelo vivo, de propósito: escolher modelo é
+     * escolher CUSTO (a B391 mediu 11,7× entre tiers), e essa escolha é do dono,
+     * por env — e **nunca alias móvel**, decisão já tomada e já recusada.
+     *
+     * ⛔ E POR QUE ISTO NÃO DERRUBA O PRODUTO: `buildAssistant` promete no
+     * docblock dele que **nada ali lança** — recusa é estado de PRODUTO, e a rota
+     * traduz cada `reason` num texto próprio. Se este construtor fosse a única
+     * guarda, faltar a env viraria 500 onde hoje há 503. Por isso a guarda de
+     * verdade está ANTES, em `assistantEnvFlags`: sem `ASSISTANT_GEMINI_MODEL` o
+     * Gemini não é `usable` e **nem entra na ordem** (D128), e a fila cai para o
+     * próximo provedor. Este `throw` é defesa em profundidade, para quem
+     * construir o adapter direto.
+     */
+    const modelo = options.model ?? process.env.ASSISTANT_GEMINI_MODEL?.trim();
+    if (!modelo) {
+      throw new AssistantError(
+        "unconfigured",
+        "GeminiAssistantAdapter: ASSISTANT_GEMINI_MODEL ausente (o default `gemini-2.0-flash` foi removido — 404 medido em 20/08/2026).",
+      );
+    }
+    this.model = modelo;
     this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetch ?? fetch;
@@ -154,7 +262,42 @@ export class GeminiAssistantAdapter implements AssistantPort {
        *
        * O status HTTP é o que o operador precisa; o corpo não é nosso para
        * carregar. Quem estiver depurando de verdade tem o painel do provedor.
+       *
+       * ─────────────────────────────────────────────────────────────────────
+       * ⚠️ E MESMO ASSIM O CORPO É LIDO AQUI — para CLASSIFICAR, nunca para
+       * carregar (`P6`, decidido pelo dono em 20/08/2026).
+       *
+       * "Este payload é grande demais" e "o provedor caiu" chegam os DOIS como
+       * 400, e o único sinal que os separa é a frase. `ehContextoEstourado` lê,
+       * responde `true`/`false`, e o texto morre no escopo dela: nada dele entra
+       * na mensagem, no `cause`, no log ou no Sentry. `corpo` sai de escopo na
+       * linha seguinte e nunca é referenciado de novo — se alguém acrescentar
+       * `{ cause: corpo }` abaixo, reabre exatamente a porta que o parágrafo de
+       * cima fechou.
+       *
+       * O `catch` devolve string vazia porque falhar ao LER o corpo não pode
+       * virar uma falha nossa: sem corpo, a classificação é `unavailable`, que
+       * é o comportamento de antes desta mudança.
        */
+      const corpo = await res.text().catch(() => "");
+      if (ehContextoEstourado(corpo)) {
+        throw new AssistantError(
+          "context_too_long",
+          "A conversa ficou longa demais para o provedor.",
+        );
+      }
+      /*
+       * ☠️ 400 É PERMANENTE ATÉ PROVA EM CONTRÁRIO (D158) — a mesma inversão do
+       * lado Anthropic, e ela precisa valer nos DOIS porque a D128 põe os dois
+       * na cadeia. Um provedor que classificasse 400 como "tente de novo" faria
+       * a queda automática levar o payload impossível justamente para o outro.
+       *
+       * ⛔ `401`/`403` continuam `unavailable`: credencial ruim aqui é o caso em
+       * que cair para o próximo provedor É a coisa certa.
+       */
+      if (res.status === 400) {
+        throw new AssistantError("pedido_invalido", "Gemini HTTP 400.");
+      }
       throw new AssistantError("unavailable", `Gemini HTTP ${res.status}.`);
     }
 
@@ -201,15 +344,7 @@ export class GeminiAssistantAdapter implements AssistantPort {
       toolCalls,
       stopReason:
         toolCalls.length > 0 ? "tool_use" : finish === "MAX_TOKENS" ? "max_tokens" : "end",
-      usage: {
-        provider: "gemini",
-        model: this.model,
-        inputTokens: json.usageMetadata?.promptTokenCount ?? 0,
-        outputTokens: json.usageMetadata?.candidatesTokenCount ?? 0,
-        // O Gemini não cobra escrita de cache implícito; só reporta leitura.
-        cacheWriteTokens: 0,
-        cacheReadTokens: json.usageMetadata?.cachedContentTokenCount ?? 0,
-      },
+      usage: medidaDoAssistenteGemini(this.model, json.usageMetadata),
     };
   }
 }
@@ -301,9 +436,45 @@ export function toGeminiContents(
     if (message.role === "assistant") {
       const parts: Record<string, unknown>[] = [];
       if (message.content.trim()) parts.push({ text: message.content });
+      /*
+       * ☠️ CHAMADA REJEITADA TAMBÉM VIRA BLOCO — e o `continue` que estava aqui
+       * MATAVA A CONVERSA (B411).
+       *
+       * Quando o adapter reprova os argumentos (fora do Zod do catálogo, ou
+       * ferramenta que não existe), ele marca `call.error` — e o LAÇO EXECUTA
+       * ASSIM MESMO, devolvendo o erro ao modelo para ele corrigir. É o
+       * AC-1.3.4, e é o desenho certo.
+       *
+       * Só que pular o bloco aqui quebrava o protocolo: o `tool_result` daquela
+       * chamada ia junto, sem o `tool_use` correspondente, e a API recusa a
+       * conversa inteira:
+       *
+       *   400 · "unexpected `tool_use_id` found in `tool_result` blocks. Each
+       *   `tool_result` block must have a corresponding `tool_use` block in the
+       *   previous message."
+       *
+       * ⚠️ E o efeito era pior do que parece: com a trava de servidor da 4.4, o
+       * turno que pede ferramenta não tem TEXTO — então, com o único bloco
+       * pulado, a mensagem do assistente ficava VAZIA e sumia inteira. O request
+       * saía com três `user` seguidos e nenhum `assistant`. Medido: a pergunta
+       * "Como está o mês?" morria SEMPRE, nos dois cargos que a fazem, enquanto
+       * "Como está o financeiro da semana?" — mesma ferramenta, outro formato de
+       * período — passava. O que separava as duas era a validação do argumento.
+       *
+       * ⛔ Não filtre esta lista. O que o modelo pediu tem de aparecer no
+       * histórico exatamente como ele pediu, senão o resultado que volta não
+       * tem a quem pertencer.
+       */
       for (const call of message.toolCalls ?? []) {
-        if (call.error) continue;
-        parts.push({ functionCall: { name: call.name, args: call.args } });
+        parts.push({
+          functionCall: {
+            name: call.name,
+            args:
+              call.args && typeof call.args === "object" && !Array.isArray(call.args)
+                ? (call.args as Record<string, unknown>)
+                : {},
+          },
+        });
       }
       if (parts.length > 0) out.push({ role: "model", parts });
       continue;

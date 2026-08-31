@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AI_ASSISTANT_USAGE_KIND,
   AI_IMPORTS_USAGE_KIND,
   AI_USAGE_KIND,
   usagePeriod,
@@ -165,6 +166,48 @@ export async function consumeAiImport(
 }
 
 /**
+ * Debita UMA mensagem ao assistente (Sprint 4, feature 4.1 — D112), atômica e
+ * idempotente. Chame na PORTA, depois do kill-switch, do teto global, do rate
+ * limit e das checagens de sessão/assento/suspensão, e ANTES de instanciar o
+ * adapter (AC-4.2.1 — a ordem é ela mesma um critério, e a razão é o B7).
+ *
+ * ⚠️ UMA MENSAGEM DEBITA UM, não uma por iteração do laço. Um turno pode fazer
+ * até 6 chamadas ao provedor (D120) e cada uma vira uma linha de `AiCallUsage`,
+ * porque é isso que a ZYMA paga; a FRANQUIA do cliente conta a pergunta que ele
+ * fez. Debitar por iteração faria o teto do cliente variar conforme quantas
+ * ferramentas o modelo resolveu chamar — quer dizer, conforme uma decisão que
+ * não é dele e que ele não vê.
+ *
+ * @param messageId chave de idempotência: é o id da `AssistantMessage` do
+ *              usuário. Reenvio da mesma mensagem (retentativa do cliente, aba
+ *              recarregada no meio do stream) não debita duas vezes.
+ */
+export async function consumeAssistantMessage(
+  tenantId: string,
+  messageId: string,
+): Promise<ConsumeResult> {
+  return consumeAiUsage({
+    tenantId,
+    refId: messageId,
+    kind: AI_ASSISTANT_USAGE_KIND,
+    limitKey: "ai_assistant_messages_per_month",
+  });
+}
+
+/**
+ * Franquia de mensagens do assistente no mês corrente — para a UI mostrar o
+ * estado "franquia esgotada" (AC-4.3.1) sem tentar mandar a mensagem primeiro.
+ */
+export async function getAssistantQuota(tenantId: string): Promise<AiQuota> {
+  const [used, { values }] = await Promise.all([
+    getAiUsage(tenantId, AI_ASSISTANT_USAGE_KIND),
+    entitlements(tenantId),
+  ]);
+  const limit = limitOf(values, "ai_assistant_messages_per_month");
+  return { used, limit, exhausted: limit !== null && used >= limit };
+}
+
+/**
  * O motor comum de débito atômico + idempotente, parametrizado por `kind` e pela
  * chave de entitlement que o teto vem. `consumeAiConsult` e `consumeAiImport` são
  * os dois pontos de consumo do produto; a corrida e a idempotência morrem AQUI,
@@ -248,8 +291,58 @@ async function consumeAiUsage(params: {
         limit: error.limit,
       };
     }
+    /*
+     * ☠️ B384 — A CORRIDA PERDIDA É "JÁ CONTABILIZADO", NÃO UM ERRO.
+     *
+     * A invariante nunca esteve em risco, e é isso que torna este bug fácil de
+     * subestimar: sob corrida real o contador anda **1** e nasce **um**
+     * `AiUsageEvent`, exatamente como a SPEC promete. Quem segura é o
+     * `UNIQUE (tenantId, kind, refId)` do BANCO — não o código. A sequência
+     * `findUnique` seguida de `create` não é segura por construção, e o caminho
+     * gentil que devolve `already_counted` cobre só o caso SEQUENCIAL.
+     *
+     * O que a perdedora recebia era `P2002` cru: semanticamente "já
+     * contabilizado", entregue como erro opaco. **Custo real: um job de scribe
+     * marcado como FALHOU onde tudo deu certo** — o médico vê "falhou" numa
+     * consulta que foi processada.
+     *
+     * ⚠️ POR QUE O TRATAMENTO MORA AQUI FORA E NÃO NUM `try` EM VOLTA DO
+     * `create`: violação de unique **aborta a transação no Postgres**. Depois
+     * dela, qualquer query na mesma transação falha com *"current transaction is
+     * aborted"* — então capturar lá dentro e tentar ler o contador não
+     * funcionaria. Aqui a transação já rolou para trás inteira (o nosso
+     * incremento não aconteceu; o da vencedora aconteceu), e a leitura é NOVA.
+     *
+     * ⚠️ E o filtro é ESTREITO de propósito: só engole o conflito do unique de
+     * idempotência. Um `P2002` de outra restrição continua subindo — engolir
+     * conflito alheio aqui transformaria um defeito real em "deu tudo certo".
+     */
+    if (ehConflitoDeIdempotencia(error)) {
+      return {
+        ok: true as const,
+        reason: "already_counted" as const,
+        used: await getAiUsage(tenantId, kind),
+      };
+    }
     throw error;
   });
+}
+
+/**
+ * É o conflito do unique `(tenantId, kind, refId)` — o de idempotência?
+ *
+ * O `meta.target` do Prisma vem ora como lista de campos, ora como o nome da
+ * restrição (`AiUsageEvent_tenantId_kind_refId_key`), conforme o conector e a
+ * versão. As duas formas mencionam `refId`, e é isso que se pergunta — em vez de
+ * casar um nome exato que muda de forma sem avisar.
+ */
+function ehConflitoDeIdempotencia(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, meta } = error as { code?: unknown; meta?: { target?: unknown } };
+  if (code !== "P2002") return false;
+  const alvo = meta?.target;
+  const texto = Array.isArray(alvo) ? alvo.join(",") : typeof alvo === "string" ? alvo : "";
+  return texto.includes("refId");
 }
 
 /** Sinaliza recusa do incremento condicionado, para desfazer a transação. */

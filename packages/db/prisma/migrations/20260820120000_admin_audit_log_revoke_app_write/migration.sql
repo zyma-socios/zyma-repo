@@ -1,0 +1,49 @@
+-- ============================================================================
+-- AdminAuditLog: REVOKE total de `zyma_app` (B376) — fecha o muro da trilha de
+-- auditoria do admin, invariante 8 do AGENTS.md ("Auditoria do admin é
+-- fail-closed: sem recordAdminAudit, sem dado").
+-- ============================================================================
+--
+-- `AdminAuditLog` registra O QUE UM ADMIN FEZ. Sem RLS (não tem `tenantId` — é
+-- global por natureza, como o restante do domínio comercial), o único freio
+-- possível contra o runtime da CLÍNICA é o GRANT — e ele nasceu aberto.
+--
+-- POR QUE ESTA MIGRATION EXISTE: `AdminAuditLog` nasceu na migration
+-- `20260725224953_admin_audit_log`, DEPOIS de `20260721000001_app_role_grants`,
+-- cujo `ALTER DEFAULT PRIVILEGES` concede SELECT/INSERT/UPDATE/DELETE ao
+-- `zyma_app` em TODA tabela nova. A tabela herdou escrita (e leitura) por
+-- default — o mesmo gotcha já fechado em `PlanEntitlement`/
+-- `TenantEntitlementOverride`, `PlanPricing`, `Announcement`,
+-- `CompanyLedgerEntry`/`PartnerPayout` e as outras tabelas listadas em
+-- `packages/db/scripts/check-app-write-grants.mts`. Achado pelo pentest do
+-- sprint 6 da SPEC-ADMIN-OPERACAO (`docs/gates/6-verificar-seguranca-auth.md`,
+-- alvo i), registrado como B376.
+--
+-- POR QUE REVOKE ALL (não só a escrita): confirmado por `grep` repo-wide
+-- (`apps/web`, `apps/site`, `packages/core`) que NENHUM código fora de
+-- `apps/admin` toca `adminAuditLog` — nem para ler. A trilha é lida e escrita
+-- só pelo painel (`apps/admin/lib/business-data-access.ts`,
+-- `apps/admin/lib/admin-audit.ts`), que em dev conecta como owner e em
+-- produção como `zyma_admin` (allowlist própria em
+-- `packages/db/prisma/sql/grant-admin-write.sql:269`, SELECT+INSERT, sem
+-- UPDATE/DELETE — a mesma imutabilidade, do lado de quem deveria poder ler e
+-- gravar). `zyma_app` não precisa de SELECT nem de escrita aqui: mesma classe
+-- de `CompanyLedgerEntry`/`CompanyCashBalance`, onde o runtime da clínica não
+-- tem nada que ver com o que o admin fez.
+--
+-- Roda como OWNER (migrations usam DIRECT_URL) — que é quem concedeu os
+-- grants e portanto pode revogá-los. Idempotente: REVOKE de um privilégio já
+-- ausente é no-op no Postgres, então reaplicar não falha.
+--
+-- ROLLBACK: para reverter (voltar acesso ao app — não recomendado, reabre o
+-- achado B376), rode como owner:
+--   GRANT SELECT, INSERT, UPDATE, DELETE ON "AdminAuditLog" TO zyma_app;
+-- ----------------------------------------------------------------------------
+
+REVOKE ALL ON "AdminAuditLog" FROM zyma_app;
+
+-- O GRANT do `zyma_admin` NÃO mora aqui — o papel não existe em dev, e uma
+-- migration que o mencione falha com `42704` e reverte inteira. Ele já existe
+-- como allowlist revisada à mão em
+-- `packages/db/prisma/sql/grant-admin-write.sql` (SELECT, INSERT — sem
+-- UPDATE/DELETE, US4), aplicado na janela de corte para produção.

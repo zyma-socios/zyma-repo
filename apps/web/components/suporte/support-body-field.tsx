@@ -1,6 +1,7 @@
 "use client";
 
 import { SUPPORT_BODY_MAX } from "@repo/contracts";
+import { AVISO_DADO_DE_PACIENTE } from "@/lib/assistant/avisos";
 import { Label } from "@repo/ui/label";
 import { Textarea } from "@repo/ui/textarea";
 
@@ -87,10 +88,11 @@ export function SupportBodyField({
         </p>
       ) : null}
 
+      {/* ⚠️ A frase vem de UMA constante (Sprint 5): o cartão de proposta de
+          `abrir_chamado_de_suporte` mostra o mesmo aviso, e duas cópias do
+          mesmo texto divergem no dia em que alguém apertar uma delas. */}
       <p id={`${id}-aviso`} className="text-sm text-text-2">
-        Não escreva nome nem dado de paciente aqui. Para falar de um atendimento
-        específico, mande só a data e a hora — nós localizamos pelo registro da
-        clínica.
+        {AVISO_DADO_DE_PACIENTE}
       </p>
 
       <p id={`${id}-contador`} className="text-sm tabular-nums text-text-2">

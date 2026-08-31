@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Logger, type LogSink } from "./logger";
-import { REDACTED, scrubContext, scrubError, scrubText } from "./scrub";
+import {
+  REDACTED,
+  safeErrorForTransport,
+  scrubContext,
+  scrubError,
+  scrubText,
+} from "./scrub";
 
 /**
  * Épico 24, Bloco 0 — a garantia que não pode ser violada nunca.
@@ -153,6 +159,60 @@ describe("scrubContext — allowlist, nega por padrão", () => {
     const fundo = { a: { b: { c: { d: { e: { tenantId: "x" } } } } } };
     expect(() => JSON.stringify(scrubContext(fundo))).not.toThrow();
   });
+
+  /* ── O fio de reconciliação da assinatura ICP-Brasil (N1) ──────────── */
+
+  it("o log de cobrança perdida chega COM o fio de reconciliação, não `[removido]`", () => {
+    /*
+     * ☠️ A PROPRIEDADE É "A LINHA RESPONDE A PRÓPRIA PERGUNTA", não "quatro
+     * nomes estão numa lista".
+     *
+     * Quando a Certillion cobra e nenhuma das duas escritas do `transactionId`
+     * consegue gravá-lo, este log é o ÚNICO fio para reconciliar contra a
+     * fatura — está escrito assim no docblock de `SignatureProofLostError`.
+     * Uma linha que diz "cobrou e não gravou" sem dizer QUAL cobrança é um
+     * registro que custa o mesmo que o silêncio.
+     *
+     * ⚠️ Os valores aqui são de FORMA REALISTA e escolhidos para que o certo e
+     * o errado sejam diferentes: um `[removido]` no lugar de qualquer um deles
+     * é visível na asserção.
+     */
+    const out = scrubContext({
+      transactionId: "9f3c1a70-4b21-4e8f-9a5d-2c7e11b0d4aa",
+      tentativaId: "clx8k2p9v0001a1b2c3d4e5f6",
+      targetKind: "PRONTUARIO",
+      targetId: "clx8k2p9v0002g7h8i9j0k1l2",
+    }) as Record<string, unknown>;
+
+    expect(out).toEqual({
+      transactionId: "9f3c1a70-4b21-4e8f-9a5d-2c7e11b0d4aa",
+      tentativaId: "clx8k2p9v0001a1b2c3d4e5f6",
+      targetKind: "PRONTUARIO",
+      targetId: "clx8k2p9v0002g7h8i9j0k1l2",
+    });
+  });
+
+  it("META: as quatro NÃO viraram passe livre — vizinho clínico continua caindo", () => {
+    /*
+     * ☠️ Abrir chave numa allowlist é o gesto que a torna inútil se ninguém
+     * confere o outro lado. Este caso usa as MESMAS chaves do caso acima, no
+     * MESMO objeto, ao lado de conteúdo que jamais pode sair — se alguém
+     * tivesse afrouxado o `scrubContext` (em vez de acrescentar quatro nomes),
+     * as duas metades passariam e só esta reprova.
+     */
+    const out = scrubContext({
+      transactionId: "tx-9",
+      targetKind: "DOCUMENT",
+      queixaPrincipal: "Cefaleia há três dias",
+      patientName: "José Antônio Gonçalves",
+    }) as Record<string, unknown>;
+
+    expect(out.transactionId).toBe("tx-9");
+    expect(out.targetKind).toBe("DOCUMENT");
+    expect(out.queixaPrincipal).toBe(REDACTED);
+    expect(JSON.stringify(out)).not.toContain("Cefaleia");
+    expect(JSON.stringify(out)).not.toContain("José");
+  });
 });
 
 describe("scrubError", () => {
@@ -175,6 +235,103 @@ describe("scrubError", () => {
   it("aceita coisa que não é Error sem quebrar", () => {
     expect(scrubError("cpf 123.456.789-01").message).toBe("cpf [cpf]");
     expect(scrubError(null).errorName).toBe("NaoErro");
+  });
+});
+
+describe("safeErrorForTransport — o erro que atravessa para um TERCEIRO", () => {
+  /**
+   * O erro do Prisma que o gate mediu no envelope real: a mensagem é o ECO do
+   * bloco `data` que ia ser gravado, e nome de paciente ia dentro.
+   *
+   * ⚠️ O nome NÃO casa com padrão nenhum do `scrubText`, e é essa a razão de a
+   * regra ser allowlist. Se algum dia existir padrão para nome, esta fixture
+   * deixa de discriminar — por isso o caso do stack, logo abaixo, mede o mesmo
+   * pelo lado da FORMA.
+   */
+  function ecoDoPrisma(): Error {
+    const mensagem =
+      "Invalid `tx.document.create()` invocation:\n\n" +
+      '{ data: { title: "Receita de Maria Aparecida da Conceicao Goncalves" } }';
+    const erro = Object.assign(new Error(mensagem), { code: "P2022" });
+    erro.name = "PrismaClientValidationError";
+    erro.stack = `${erro.name}: ${mensagem}\n    at handleRequestError (/app/node_modules/@prisma/client/runtime/library.js:121:7325)`;
+    return erro;
+  }
+
+  it("🔴 a MENSAGEM do erro não atravessa — nem varrida, porque nome não tem padrão", () => {
+    const saneado = safeErrorForTransport(ecoDoPrisma(), "falha ao emitir documento");
+    const inteiro = JSON.stringify({
+      name: saneado.name,
+      message: saneado.message,
+      stack: saneado.stack,
+      cause: saneado.cause,
+    });
+    expect(inteiro).not.toContain("Maria");
+    expect(inteiro, "o eco do bloco `data` atravessou").not.toContain("Invalid `tx.");
+  });
+
+  it("🔴 o `stack` entra só pelos QUADROS — o cabeçalho dele É a mensagem", () => {
+    /*
+     * ☠️ A fresta que quase passou. `err.stack` começa por `${name}: ${message}`,
+     * e num erro do Prisma esse cabeçalho tem o bloco `data` inteiro. Preservar
+     * "o stack, que é só caminho de arquivo" devolveria pela janela o que a
+     * porta acabou de recusar.
+     */
+    const saneado = safeErrorForTransport(ecoDoPrisma(), "falha ao emitir documento");
+    expect(saneado.stack).not.toContain("Maria");
+    expect(saneado.stack, "o quadro do stack sumiu junto — perdeu-se o ONDE").toContain(
+      "library.js:121",
+    );
+  });
+
+  it("🔒 e o que ATRAVESSA é o que serve para operar: classe, código e a frase nossa", () => {
+    // O espelho: "não vaza" também é satisfeito por não mandar nada.
+    const saneado = safeErrorForTransport(ecoDoPrisma(), "falha ao emitir documento");
+    expect(saneado.name).toBe("PrismaClientValidationError");
+    expect(saneado.message).toContain("falha ao emitir documento");
+    expect(saneado.message).toContain("P2022");
+  });
+
+  it("🔴 a cadeia de `cause` vira TEXTO — o SDK do Sentry percorre `cause`", () => {
+    const raiz = ecoDoPrisma();
+    const meio = Object.assign(new Error("falha ao gravar"), { cause: raiz, code: "db.write" });
+    const topo = new Error("nao foi possivel emitir", { cause: meio });
+
+    const saneado = safeErrorForTransport(topo, "falha ao emitir documento");
+    expect(saneado.cause, "um `cause` objeto reabre a porta um nível abaixo").toBeUndefined();
+    expect(JSON.stringify({ m: saneado.message, s: saneado.stack })).not.toContain("Maria");
+    // A cadeia sobrevive como diagnóstico: é ela que diz onde a falha nasceu.
+    expect(saneado.message).toContain("PrismaClientValidationError");
+    expect(saneado.message).toContain("db.write");
+  });
+
+  it("🔴 `code` que não tem forma de código não passa por código", () => {
+    /*
+     * O `code` é allowlistado pela FORMA (enum curto, sem espaço). Sem esse
+     * filtro, `code` vira mais um campo de texto livre — e a próxima biblioteca
+     * que pendurar uma frase ali abre a porta de novo.
+     */
+    const erro = Object.assign(new Error("x"), {
+      code: "paciente Maria Aparecida nao encontrado",
+    });
+    expect(safeErrorForTransport(erro, "falha")).not.toHaveProperty(
+      "message",
+      expect.stringContaining("Maria"),
+    );
+    expect(safeErrorForTransport(erro, "falha").message).not.toContain("Maria");
+  });
+
+  it("aceita coisa que não é Error sem quebrar", () => {
+    const saneado = safeErrorForTransport("cpf 123.456.789-01", "falha ao emitir");
+    expect(saneado.name).toBe("NaoErro");
+    expect(saneado.message).toContain("falha ao emitir");
+    expect(saneado.message).not.toContain("123.456");
+  });
+
+  it("a descrição do call-site também é varrida — nada impede interpolar um campo nela", () => {
+    const saneado = safeErrorForTransport(new Error("x"), "falha ao avisar ana@clinica.com.br");
+    expect(saneado.message).toContain("[email]");
+    expect(saneado.message).not.toContain("ana@");
   });
 });
 

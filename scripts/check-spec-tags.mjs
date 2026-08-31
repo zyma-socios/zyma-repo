@@ -49,7 +49,15 @@ const IGNORAR = new Set(["node_modules", ".next", ".turbo", "dist", ".git"]);
 
 /** Linha que abre um caso de teste: `it("…"` / `test("…"` / `it.only(`… */
 const ABRE_CASO = /^\s*(it|test)(\.\w+)?\s*\(\s*[`"']/;
-const TEM_TAG = /@spec:AC-[\d.]+/;
+/*
+ * O namespace de slug é OPCIONAL (`@spec:icp-certillion:AC-5.1.4`): a
+ * convenção nasceu em 30/08/2026 com o `meta.slug` da SPEC-ICP-CERTILLION
+ * (resolução da B424 para o sprint 5 dela). Sem esta alternância, a tag com
+ * slug num `describe` passaria INVISÍVEL por esta trava — que é exatamente o
+ * furo que ela existe para fechar. As SPECs legadas seguem sem slug e o ramo
+ * antigo continua casando.
+ */
+const TEM_TAG = /@spec:(?:[a-z][a-z0-9-]*:)?AC-[\d.]+/;
 
 function* arquivos(dir) {
   for (const nome of readdirSync(dir)) {

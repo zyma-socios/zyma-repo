@@ -15,7 +15,9 @@ import {
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  ACAO_SEM_CONFIRMACAO,
   AI_QUOTA_ERROR,
+  MODO_MANUAL_SEM_CONFIRMACAO,
   deviceRecordsCapture,
   type CaptureMethod,
   type SessionState,
@@ -39,6 +41,7 @@ import {
   aiQuotaWarning,
   type AiQuotaView,
 } from "@/lib/ai-quota-notice";
+import { chamarAction } from "@/lib/chamar-action";
 import { Recorder } from "./recorder";
 
 interface SessionSnapshot {
@@ -116,6 +119,22 @@ export function SessionClient({
    * terminal DESTE cliente, então mora no cliente.
    */
   const [franquiaAposGravar, setFranquiaAposGravar] = useState(false);
+  /**
+   * 🔴 A TRAVA DO MODO MANUAL — o único botão desta tela que ganha uma, e a
+   * razão é a CONSEQUÊNCIA DE REPETIR (**B446**, fatia 4c).
+   *
+   * `startManualEntry` faz `prontuarioDraft.create` **incondicional** e reaponta
+   * `session.draftId` para a linha nova. Sem trava, o segundo toque durante a ida
+   * ao servidor cria o **segundo rascunho** — e no ramo `FALHOU` o órfão que fica
+   * para trás é justamente o que carrega a transcrição que o cartão promete
+   * preservada. Todos os outros cliques desta tela CONVERGEM na repetição (a
+   * medição por action está no docblock do `ACAO_SEM_CONFIRMACAO`), e por isso
+   * nenhum deles ganhou trava: seria superfície nova sem defeito atrás.
+   *
+   * ⚠️ **A trava PERMANECE no caminho feliz, e isso é decisão, não descuido** —
+   * ver o `abrirModoManual` logo abaixo.
+   */
+  const [abrindoManual, setAbrindoManual] = useState(false);
   const navigatedRef = useRef(false);
 
   /* ── SSE: estado da sessão em tempo real ───────────────────────────── */
@@ -150,6 +169,94 @@ export function SessionClient({
     setSnap((s) => ({ ...s, state: "PROCESSANDO" }));
   }, []);
 
+  /* ── Os cliques que alcançam server action ─────────────────────────── */
+
+  /**
+   * 🔴 ABRIR O MODO MANUAL — o membro de ESCRITA desta tela, e o único.
+   *
+   * ☠️ **A trava PERMANECE no caminho feliz.** `startManualEntry` termina em
+   * `redirect()`: o caminho feliz **navega**, e é a subclasse que a fatia 4a
+   * nomeou. Ela mediu, no `next@16.2.12`, que a transição **não desmonta** a UI
+   * antiga (o corpo do `push` é `startTransition`) — o botão continua montado e
+   * clicável enquanto a página nova não chega. Com `create` incondicional do
+   * outro lado, destravar aqui devolve exatamente o gesto que produz o segundo
+   * rascunho.
+   *
+   * ⛔ **E travar não prende ninguém**: a mesma medição registrou que, se o RSC
+   * não vier, o Next cai em navegação de navegador para a mesma URL. Custos
+   * assimétricos — perder a primeira aposta é rascunho clínico duplicado com a
+   * transcrição órfã; perder a segunda é um botão dizendo "Carregando…" numa
+   * página que está saindo.
+   *
+   * ⚠️ **A trava permanecer é o que o código FAZ, não um efeito de bancada**: não
+   * há `setAbrindoManual(false)` no ramo do sucesso. Isso importa porque o dublê
+   * do teste RESOLVE `{ ok: true }` onde a produção LANÇA o sinal do framework —
+   * escrever a soltura no caminho feliz faria bancada e produção divergirem, com
+   * a bancada afirmando um destravamento que produção nenhuma produz.
+   *
+   * ⚠️ Um handler para os TRÊS botões (`FALHOU`, escolha de método e franquia
+   * esgotada): três redações da mesma decisão é como o achado A14 nasceu.
+   */
+  const abrirModoManual = useCallback(async () => {
+    setAbrindoManual(true);
+    const res = await chamarAction(() => startManualEntry({ sessionId }), {
+      semResposta: MODO_MANUAL_SEM_CONFIRMACAO,
+      rotulo: "scribe-modo-manual",
+      /* Furo declarado no docblock da frase: quem revela é o SSE, não o refresh —
+         o `snap` é semeado uma vez e prop nova não o reescreve. O gesto fica pelo
+         caso do stream ter morrido antes, e custa nada. */
+      executarGesto: () => router.refresh(),
+    });
+    if (res?.ok) return;
+    setAbrindoManual(false);
+    if (res) toast.error(res.error);
+  }, [sessionId, router]);
+
+  /**
+   * DESCARTAR A CONSULTA — e o `await` aqui conserta DOIS silêncios, não um.
+   *
+   * ☠️ Antes era `onClick={() => discardSession({ sessionId })}`: a promessa era
+   * descartada inteira. Na rejeição isso derruba a RAIZ (rejeição não tratada em
+   * componente de cliente), e na RECUSA o médico lia **nada** — inclusive a
+   * recusa que mais importa, *"Este encontro já tem prontuário aprovado e não
+   * pode ser descartado. Use Cancelar encontro."*, que é uma instrução e sumia.
+   *
+   * Classe de LEITURA: repetir reescreve `DESCARTADA` sobre `DESCARTADA` e
+   * `DESCARTADO` sobre `DESCARTADO`. Sem trava, pelo mesmo motivo.
+   */
+  const descartar = useCallback(async () => {
+    const res = await chamarAction(() => discardSession({ sessionId }), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "scribe-descartar-consulta",
+    });
+    if (res && !res.ok) toast.error(res.error);
+  }, [sessionId]);
+
+  /**
+   * ESCOLHER O MÉTODO DE CAPTURA — os três cartões, um handler.
+   *
+   * Os três eram arrows `async` inline idênticas a menos da string do método.
+   * Classe de LEITURA: `assertRecordable` afere o TIPO do encontro, não o estado,
+   * então a segunda chamada passa e converge para o mesmo `captureMethod`.
+   *
+   * ⚠️ A recusa continua saindo por `avisarRecusa` (franquia é aviso, não erro —
+   * D78), e a janela SEM RESPOSTA sai como erro pelo helper: são fatos
+   * diferentes, e um limite de plano previsto não é uma chamada que não voltou.
+   */
+  const escolherMetodo = useCallback(
+    async (method: "COMPUTADOR" | "CELULAR" | "DITADO") => {
+      const res = await chamarAction(() => chooseCapture({ sessionId, method }), {
+        semResposta: ACAO_SEM_CONFIRMACAO,
+        rotulo: "scribe-escolher-metodo",
+      });
+      if (!res) return;
+      if (!res.ok) return void avisarRecusa(res.error);
+      setChoseHere(true);
+      setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: method }));
+    },
+    [sessionId],
+  );
+
   if (!canStart) {
     return (
       <ErrorCard
@@ -167,7 +274,11 @@ export function SessionClient({
    */
   if (franquiaAposGravar) {
     return (
-      <FranquiaEsgotadaCard sessionId={sessionId} descricao={aiQuotaAfterRecordingMessage()} />
+      <FranquiaEsgotadaCard
+        descricao={aiQuotaAfterRecordingMessage()}
+        onManual={abrirModoManual}
+        manualPending={abrindoManual}
+      />
     );
   }
 
@@ -194,11 +305,12 @@ export function SessionClient({
     if (snap.aiQuotaBlocked) {
       return (
         <FranquiaEsgotadaCard
-          sessionId={sessionId}
           descricao={`${
             snap.error ??
             "Este áudio não foi processado porque a franquia de consultas com IA do mês acabou."
           } A franquia volta em ${aiQuotaResetLabel()}.`}
+          onManual={abrirModoManual}
+          manualPending={abrindoManual}
         />
       );
     }
@@ -212,11 +324,22 @@ export function SessionClient({
         }
         action={
           <div className="flex flex-wrap justify-center gap-2">
+            {/*
+              ⚠️ LEITURA, e o dado é contraintuitivo o bastante para ficar
+              escrito: reprocessar custa chamada PAGA de IA, mas repetir NÃO a
+              dispara duas vezes. `registerAiRetry` grava um `AiUsageEvent` com
+              restrição de unicidade por rascunho, e a segunda tentativa devolve
+              `allowed: false` **antes** do `retryDraft`. Por isso a frase pode
+              afirmar e mandar tentar de novo — e por isso não há trava.
+            */}
             <Button
               type="button"
               onClick={async () => {
-                const res = await retryProcessing({ sessionId });
-                if (!res.ok) toast.error(res.error);
+                const res = await chamarAction(() => retryProcessing({ sessionId }), {
+                  semResposta: ACAO_SEM_CONFIRMACAO,
+                  rotulo: "scribe-reprocessar",
+                });
+                if (res && !res.ok) toast.error(res.error);
               }}
             >
               <RefreshCw aria-hidden className="size-4" strokeWidth={1.5} />
@@ -225,10 +348,8 @@ export function SessionClient({
             <Button
               type="button"
               variant="secondary"
-              onClick={async () => {
-                const res = await startManualEntry({ sessionId });
-                if (!res.ok) toast.error(res.error);
-              }}
+              loading={abrindoManual}
+              onClick={abrirModoManual}
             >
               Continuar no modo manual
             </Button>
@@ -278,7 +399,13 @@ export function SessionClient({
               type="button"
               variant="secondary"
               onClick={async () => {
-                const res = await reopenMethodChoice({ sessionId });
+                /* LEITURA: a guarda `s.state !== "CAPTURANDO" || s.draftId` faz a
+                   segunda tentativa ser RECUSADA com frase de gente. Converge. */
+                const res = await chamarAction(() => reopenMethodChoice({ sessionId }), {
+                  semResposta: ACAO_SEM_CONFIRMACAO,
+                  rotulo: "scribe-voltar-escolha-metodo",
+                });
+                if (!res) return;
                 if (!res.ok) return void toast.error(res.error);
                 setChoseHere(false);
                 setSnap((s) => ({
@@ -295,7 +422,7 @@ export function SessionClient({
               type="button"
               variant="ghost"
               className="text-danger hover:bg-danger/10"
-              onClick={() => discardSession({ sessionId })}
+              onClick={descartar}
             >
               Descartar consulta
             </Button>
@@ -312,29 +439,12 @@ export function SessionClient({
       sessionId={sessionId}
       aiQuota={aiQuota}
       isAdmin={isAdmin}
-      onComputer={async () => {
-        const res = await chooseCapture({ sessionId, method: "COMPUTADOR" });
-        if (!res.ok) return void avisarRecusa(res.error);
-        setChoseHere(true);
-        setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "COMPUTADOR" }));
-      }}
-      onCelular={async () => {
-        const res = await chooseCapture({ sessionId, method: "CELULAR" });
-        if (!res.ok) return void avisarRecusa(res.error);
-        setChoseHere(true);
-        setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "CELULAR" }));
-      }}
-      onDitar={async () => {
-        const res = await chooseCapture({ sessionId, method: "DITADO" });
-        if (!res.ok) return void avisarRecusa(res.error);
-        setChoseHere(true);
-        setSnap((s) => ({ ...s, state: "CAPTURANDO", captureMethod: "DITADO" }));
-      }}
-      onManual={async () => {
-        const res = await startManualEntry({ sessionId });
-        if (!res.ok) toast.error(res.error);
-      }}
-      onDiscard={() => discardSession({ sessionId })}
+      onComputer={() => escolherMetodo("COMPUTADOR")}
+      onCelular={() => escolherMetodo("CELULAR")}
+      onDitar={() => escolherMetodo("DITADO")}
+      onManual={abrirModoManual}
+      manualPending={abrindoManual}
+      onDiscard={descartar}
     />
   );
 }
@@ -375,7 +485,21 @@ function PairingQr({ sessionId }: { sessionId: string }) {
 
   const generateQr = useCallback(async () => {
     setQrExpired(false);
-    const res = await createPairingToken({ sessionId });
+    /*
+     * ⚠️ Este é o único da fatia que NÃO é arrow inline em `onClick` — e ele tem
+     * DOIS chamadores: o `useEffect` de montagem (`void generateQr()`) e o botão
+     * "QR expirou. Gerar novo". Pelo efeito, a rejeição não deixava botão preso:
+     * derrubava a RAIZ, com a tela do encontro inteira em branco.
+     *
+     * Classe de LEITURA: `createPairingToken` ROTACIONA o hash do token em vez de
+     * acumular — sempre existe no máximo um pareamento válido, e repetir só troca
+     * qual QR vale. É por isso que gerar de novo é seguro de sugerir.
+     */
+    const res = await chamarAction(() => createPairingToken({ sessionId }), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "scribe-gerar-pareamento",
+    });
+    if (!res) return;
     if (!res.ok || !res.data) {
       toast.error(res.ok ? "Falha ao gerar QR." : res.error);
       return;
@@ -435,6 +559,7 @@ export function MethodChooser({
   onCelular,
   onDitar,
   onManual,
+  manualPending,
   onDiscard,
 }: {
   sessionId: string;
@@ -445,7 +570,20 @@ export function MethodChooser({
   onCelular: () => Promise<void>;
   onDitar: () => Promise<void>;
   onManual: () => void | Promise<void>;
-  onDiscard: () => void;
+  /**
+   * A trava do "Digitar o prontuário", enquanto `startManualEntry` está em voo.
+   *
+   * ⚠️ **OBRIGATÓRIA, não opcional** — a razão é a mesma que tornou `aiQuota`
+   * obrigatória logo acima: prop opcional de trava degrada em silêncio para
+   * "sem trava", que é exatamente o estado que a **B446** veio consertar, e quem
+   * esquecesse não quebraria nada. Aqui quem esquece não compila.
+   *
+   * ⛔ Ela vem de FORA porque quem sabe o desfecho é quem chama a action: este
+   * componente não tem como distinguir sucesso (que navega e mantém a trava) de
+   * recusa (que a solta).
+   */
+  manualPending: boolean;
+  onDiscard: () => void | Promise<void>;
 }) {
   const [isMobile, setIsMobile] = useState(false);
 
@@ -457,7 +595,7 @@ export function MethodChooser({
   const aviso = aiQuotaWarning(aiQuota);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
       <h2 className="text-center text-h2 text-text">Como registrar?</h2>
 
       {/*
@@ -653,7 +791,7 @@ export function MethodChooser({
                   <li>Posicione-o voltado para a conversa.</li>
                   <li>Confira o nível de áudio antes de começar.</li>
                 </ol>
-                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onComputer}>
+                <Button type="button" variant="tonal" className="mt-3 text-xs w-full" onClick={onComputer}>
                   Usar o microfone do PC
                 </Button>
               </>
@@ -681,7 +819,7 @@ export function MethodChooser({
                   Você narra o resumo da consulta (após o atendimento) e a IA
                   organiza no prontuário. Fala de um locutor só, não a conversa.
                 </p>
-                <Button type="button" variant="tonal" className="mt-3 w-full" onClick={onDitar}>
+                <Button type="button" variant="tonal" className="mt-3 text-xs w-full" onClick={onDitar}>
                   Ditar pelo microfone
                 </Button>
               </>
@@ -715,7 +853,8 @@ export function MethodChooser({
             <Button
               type="button"
               variant={aiBlocked ? "primary" : "secondary"}
-              className="mt-3 w-full"
+              className="mt-3 text-xs w-full"
+              loading={manualPending}
               onClick={onManual}
             >
               Digitar o prontuário
@@ -724,7 +863,7 @@ export function MethodChooser({
         );
 
         return (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="w-full grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {aiBlocked
               ? [cartaoManual, cartaoCelular, cartaoComputador, cartaoDitado]
               : [cartaoCelular, cartaoComputador, cartaoDitado, cartaoManual]}
@@ -836,11 +975,22 @@ function WaitingCard({
  * inteira consolidando.
  */
 function FranquiaEsgotadaCard({
-  sessionId,
   descricao,
+  onManual,
+  manualPending,
 }: {
-  sessionId: string;
   descricao: string;
+  /**
+   * ⚠️ O handler vem do PAI, e o `sessionId` saiu daqui junto.
+   *
+   * Este cartão tinha a sua própria arrow `async` chamando `startManualEntry` —
+   * a terceira redação da mesma decisão na mesma tela. Com o helper e a trava,
+   * três cópias divergiriam na primeira vez que alguém editasse uma; é o achado
+   * A14 na versão pequena.
+   */
+  onManual: () => void | Promise<void>;
+  /** Ver a prop homônima do `MethodChooser`. */
+  manualPending: boolean;
 }) {
   return (
     <ErrorCard
@@ -859,10 +1009,8 @@ function FranquiaEsgotadaCard({
           <Button
             type="button"
             className="w-full sm:w-auto"
-            onClick={async () => {
-              const res = await startManualEntry({ sessionId });
-              if (!res.ok) toast.error(res.error);
-            }}
+            loading={manualPending}
+            onClick={onManual}
           >
             <Keyboard aria-hidden className="size-4" strokeWidth={1.5} />
             Registrar o prontuário manualmente

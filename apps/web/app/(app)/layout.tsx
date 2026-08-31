@@ -9,6 +9,8 @@ import { hasAcceptedCurrentTerms } from "@/lib/terms-acceptance";
 import { TERMS_VERSION } from "@/lib/legal-terms";
 import { AppShell } from "@/components/dashboard/app-shell";
 import { AssistantFab } from "@/components/dashboard/assistant-fab";
+import { AssistantProvider } from "@/components/assistant/assistant-provider";
+import { deveMostrarAssistente } from "@/lib/assistant/exposicao";
 import { TermsGate } from "@/components/legal/terms-gate";
 
 // Sessão via headers() em toda página do app — renderização dinâmica.
@@ -116,7 +118,30 @@ export default async function AppLayout({
     })
   ).map((m) => ({ id: m.organization.id, name: m.organization.name }));
 
-  return (
+  /*
+    ASSISTENTE (D122): `ASSISTANT_FAB=1` é o interruptor de ROLLOUT — liga-se
+    para um punhado de clínicas primeiro.
+
+    ☠️ E `ASSISTANT_DISABLED` TEM PRECEDÊNCIA SOBRE ELE (AC-4.3.2). A ordem
+    não é estilo: as duas envs têm papéis opostos e a errada vencendo produz
+    o pior desfecho possível — o botão aparece, a pessoa pergunta, e a rota
+    devolve 503 porque o assistente está desligado. Prometer e recusar é pior
+    que não prometer, e foi por essa razão que o comentário anterior aqui
+    dizia "para não prometer ao usuário algo que não funciona".
+
+    A mesma precedência vale na porta da rota, onde o kill-switch é o
+    primeiro gate (AC-4.2.1). São duas camadas para a mesma regra: aqui o
+    botão nem nasce; lá o adapter nem é instanciado.
+
+    ☠️ DESDE O SPRINT 6 ESTE MESMO INTERRUPTOR APAGA OS BOTÕES DOS CARTÕES, e
+    isso é de graça, não é código a mais: sem o provider, o `useAssistente()`
+    do `<AskAboutButton>` devolve `null` e ele não renderiza. É por isso que a
+    ausência do provider é um estado LEGÍTIMO em vez de um `throw` — nenhuma
+    das quatro telas com cartão precisa conhecer a env para se comportar.
+  */
+  const assistenteLigado = deveMostrarAssistente(process.env);
+
+  const conteudo = (
     <AppShell
       user={{
         name: ctx.userName,
@@ -131,11 +156,18 @@ export default async function AppLayout({
     >
       {children}
       {!accepted && <TermsGate version={TERMS_VERSION} />}
-      {/* Assistente (FAB): ainda é maquete — não há rota de chat, tools nem
-          histórico (Épico 13, Bloco 4). Escondido por padrão até existir
-          backend; ligar com ASSISTANT_FAB=1 só em ambiente de desenvolvimento
-          para não prometer ao usuário algo que não funciona. */}
-      {process.env.ASSISTANT_FAB === "1" && <AssistantFab />}
+      {assistenteLigado && <AssistantFab />}
     </AppShell>
+  );
+
+  /*
+    ⚠️ O provider envolve o SHELL INTEIRO, não só o FAB — os botões que o
+    acionam vivem dentro de `{children}`, quer dizer, em telas que são filhas
+    daqui. Envolver só o painel deixaria a ponte sem a outra margem (D146).
+  */
+  return assistenteLigado ? (
+    <AssistantProvider memberRole={ctx.memberRole}>{conteudo}</AssistantProvider>
+  ) : (
+    conteudo
   );
 }

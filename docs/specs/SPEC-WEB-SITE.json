@@ -112,10 +112,30 @@
     }
   ],
   "stack": [
-    { "tecnologia": "Gemini 2.x vision / Claude vision", "versao": "adapters existentes em packages/core/src/adapters", "razao": "OCR + estruturação numa chamada só; provedor já integrado, muda o formato do payload", "decisao_ref": "D43" },
-    { "tecnologia": "QStash", "versao": "em produção", "razao": "fila do scribe já verifica HMAC e tem retry; extração entra com job type distinto", "decisao_ref": null },
-    { "tecnologia": "AWS S3", "versao": "em produção", "razao": "bucket único já hospeda áudio, PDF, ZIP e comprovante financeiro; prefixo novo, zero infra nova", "decisao_ref": null },
-    { "tecnologia": "papaparse + SheetJS", "versao": "já em uso no import-wizard", "razao": "CSV e XLSX já parseados no cliente; o sprint 3 estende, não troca", "decisao_ref": null }
+    {
+      "tecnologia": "Gemini 2.x vision / Claude vision",
+      "versao": "adapters existentes em packages/core/src/adapters",
+      "razao": "OCR + estruturação numa chamada só; provedor já integrado, muda o formato do payload",
+      "decisao_ref": "D43"
+    },
+    {
+      "tecnologia": "QStash",
+      "versao": "em produção",
+      "razao": "fila do scribe já verifica HMAC e tem retry; extração entra com job type distinto",
+      "decisao_ref": null
+    },
+    {
+      "tecnologia": "AWS S3",
+      "versao": "em produção",
+      "razao": "bucket único já hospeda áudio, PDF, ZIP e comprovante financeiro; prefixo novo, zero infra nova",
+      "decisao_ref": null
+    },
+    {
+      "tecnologia": "papaparse + SheetJS",
+      "versao": "já em uso no import-wizard",
+      "razao": "CSV e XLSX já parseados no cliente; o sprint 3 estende, não troca",
+      "decisao_ref": null
+    }
   ],
   "data_models": {
     "formato": "prisma",
@@ -137,8 +157,19 @@
       "endpoint": "server action uploadImportedRecord(FormData)",
       "arquivo": "apps/web/lib/actions/imported-records.ts",
       "auth": "sessão + can(role, 'prontuario', 'create') — só MEDICO e ADMIN,MEDICO",
-      "request": { "patientId": "string", "title": "string", "sourceDate": "ISO8601 | null", "files": "File[] (1-20)" },
-      "response_ok": { "ok": true, "data": { "importedRecordId": "string", "pageCount": 3 } },
+      "request": {
+        "patientId": "string",
+        "title": "string",
+        "sourceDate": "ISO8601 | null",
+        "files": "File[] (1-20)"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "importedRecordId": "string",
+          "pageCount": 3
+        }
+      },
       "erros": {
         "400": "payload inválido (zod) — mimeType fora da allowlist, arquivo > 15MB, mais de 20 páginas",
         "401": "sem sessão",
@@ -156,8 +187,13 @@
       "endpoint": "server action updateImportedRecordExtraction(input)",
       "arquivo": "apps/web/lib/actions/imported-records.ts",
       "auth": "sessão + prontuario:create + autoria não exigida (não é registro médico-legal)",
-      "request": { "importedRecordId": "string", "extraction": "StructuredProntuario parcial" },
-      "response_ok": { "ok": true },
+      "request": {
+        "importedRecordId": "string",
+        "extraction": "StructuredProntuario parcial"
+      },
+      "response_ok": {
+        "ok": true
+      },
       "erros": {
         "400": "extraction fora do schema dos 13 campos canônicos",
         "401": "sem sessão",
@@ -173,18 +209,37 @@
       "endpoint": "server action getImportedRecordUrl(input)",
       "arquivo": "apps/web/lib/actions/imported-records.ts",
       "auth": "sessão + can(role, 'prontuario', 'read_content')",
-      "request": { "importedRecordId": "string" },
-      "response_ok": { "ok": true, "data": { "url": "https://…", "expiresIn": 900 } },
-      "erros": { "401": "sem sessão", "403": "papel sem read_content", "404": "registro não existe no tenant", "500": "storage indisponível" },
+      "request": {
+        "importedRecordId": "string"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "url": "https://…",
+          "expiresIn": 900
+        }
+      },
+      "erros": {
+        "401": "sem sessão",
+        "403": "papel sem read_content",
+        "404": "registro não existe no tenant",
+        "500": "storage indisponível"
+      },
       "notas": "Signed URL de 900s, espelhando documents.ts:139-166. AuditLog imported_record.downloaded sempre."
     },
     {
       "endpoint": "POST /api/worker/import",
       "arquivo": "apps/web/app/api/worker/import/route.ts",
       "auth": "assinatura HMAC do QStash verificada ANTES de qualquer efeito, espelhando worker/scribe/route.ts:19-48",
-      "request": { "tenantId": "string", "importedRecordId": "string" },
+      "request": {
+        "tenantId": "string",
+        "importedRecordId": "string"
+      },
       "request_nota": "AJUSTADO APÓS O SPRINT 1. O job NÃO carrega lista de chaves. O worker lê fileKey, pageCount e mimeType do próprio ImportedRecord, porque o sprint 1 implementou `fileKey` como PREFIXO terminado em '/' e a chave de cada página é `${fileKey}${i}` (0-based, SEM extensão). Passar lista no payload duplicaria a verdade e abriria espaço para drift.",
-      "response_ok": { "ok": true, "state": "PRONTA" },
+      "response_ok": {
+        "ok": true,
+        "state": "PRONTA"
+      },
       "erros": {
         "400": "payload fora do schema",
         "401": "assinatura HMAC inválida ou ausente",
@@ -200,8 +255,17 @@
       "endpoint": "server action createSupportTicket(input)",
       "arquivo": "apps/web/lib/actions/support.ts",
       "auth": "sessão de qualquer papel; acessível com assinatura inativa (skipBillingGate)",
-      "request": { "category": "PROBLEMA|SUGESTAO|DUVIDA|COBRANCA", "subject": "string (3-120)", "body": "string (10-5000)" },
-      "response_ok": { "ok": true, "data": { "ticketId": "string" } },
+      "request": {
+        "category": "PROBLEMA|SUGESTAO|DUVIDA|COBRANCA",
+        "subject": "string (3-120)",
+        "body": "string (10-5000)"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "ticketId": "string"
+        }
+      },
       "erros": {
         "400": "assunto ou corpo fora dos limites",
         "401": "sem sessão",
@@ -217,8 +281,18 @@
       "endpoint": "server action listSupportTickets(input)",
       "arquivo": "apps/web/lib/actions/support.ts",
       "auth": "sessão + can(role, 'support', 'read_own'). A visibilidade é decidida por can(role, 'support', 'read_all') — ver D45.",
-      "request": { "status": "SupportStatus | null", "page": "number (default 1)" },
-      "response_ok": { "ok": true, "data": { "rows": "SupportTicket[]", "total": 12, "escopo": "'proprio' | 'clinica'" } },
+      "request": {
+        "status": "SupportStatus | null",
+        "page": "number (default 1)"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "rows": "SupportTicket[]",
+          "total": 12,
+          "escopo": "'proprio' | 'clinica'"
+        }
+      },
       "erros": {
         "400": "page fora do range",
         "401": "sem sessão",
@@ -232,8 +306,13 @@
       "endpoint": "server action replySupportTicket(input)",
       "arquivo": "apps/web/lib/actions/support.ts",
       "auth": "sessão + ticket pertence ao tenant do usuário",
-      "request": { "ticketId": "string", "body": "string (1-5000)" },
-      "response_ok": { "ok": true },
+      "request": {
+        "ticketId": "string",
+        "body": "string (1-5000)"
+      },
+      "response_ok": {
+        "ok": true
+      },
       "erros": {
         "400": "corpo vazio ou acima do teto",
         "401": "sem sessão",
@@ -249,8 +328,23 @@
       "endpoint": "server action bulkCreatePatients(input) — EXISTENTE, estendida no Sprint 3",
       "arquivo": "apps/web/lib/actions/patients.ts:443-479",
       "auth": "sessão + can(role, 'patient', 'create') — ADMIN, MEDICO e SECRETARIA",
-      "request": { "rows": "ImportRow[] (1-10000)", "onDuplicate": "PULAR | ATUALIZAR" },
-      "response_ok": { "ok": true, "data": { "criados": 7, "atualizados": 0, "recusados": [{ "linha": 3, "motivo": "CPF inválido" }] } },
+      "request": {
+        "rows": "ImportRow[] (1-10000)",
+        "onDuplicate": "PULAR | ATUALIZAR"
+      },
+      "response_ok": {
+        "ok": true,
+        "data": {
+          "criados": 7,
+          "atualizados": 0,
+          "recusados": [
+            {
+              "linha": 3,
+              "motivo": "CPF inválido"
+            }
+          ]
+        }
+      },
       "erros": {
         "400": "rows vazio ou acima de 10000",
         "401": "sem sessão",
@@ -305,13 +399,24 @@
       "id": 1,
       "nome": "Fundação de anexo clínico",
       "descricao": "Médico anexa foto ou PDF de prontuário físico a um paciente, vê na ficha com badge de origem, e baixa. Sem IA ainda.",
-      "input": ["data_models (ImportedRecord)", "api_spec (uploadImportedRecord, getImportedRecordUrl)", "decisões D40, D41, D42", "invariantes_que_nao_podem_quebrar", "ui_referencia"],
+      "input": [
+        "data_models (ImportedRecord)",
+        "api_spec (uploadImportedRecord, getImportedRecordUrl)",
+        "decisões D40, D41, D42",
+        "invariantes_que_nao_podem_quebrar",
+        "ui_referencia"
+      ],
       "coder_agent_id": "backend-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "pnpm --filter db migrate + pnpm test (packages/contracts e packages/core) verdes; acceptance criteria de cada feature com evidência; checklist de UI de criterios-ui.md §4 na feature 1.3 (consistência com a referência, zero hardcode fora dos tokens, 4 situações renderizadas, 375px real, passada de conserta-design-ruim e acessibilidade)"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "database + api_endpoint que recebe ARQUIVO com dado pessoal sensível de saúde → o piso escala para full (autofill-por-categoria.md). frontend injeta conserta-design-ruim + acessibilidade.",
       "release": false,
       "progress": "done",
@@ -399,12 +504,40 @@
             "tipo_ui": "detalhe",
             "layout": "app/(app)/layout.tsx (AppShell) — herdado, não recriar",
             "regioes": [
-              { "regiao": "cabeçalho da seção", "componentes": ["título 'Registros importados' + contagem — origem: espelho da seção de Documentos da mesma ficha", "botão 'Anexar registro' — origem: packages/ui (Button)"] },
-              { "regiao": "lista", "componentes": ["Card por registro com título, sourceDate formatada, pageCount — origem: packages/ui", "ImportedRecordBadge — origem: novo (justificativa: o texto da badge de D41 precisa de UM ponto de verdade para não divergir entre as 4 superfícies)"] },
-              { "regiao": "visualizador", "componentes": ["Dialog com o arquivo — origem: packages/ui", "botão de download — origem: packages/ui"] },
-              { "regiao": "estados", "componentes": ["skeleton de 3 cards", "vazio com CTA 'Anexar o primeiro registro' (botão FUNCIONAL — lição do B12)", "erro com retry"] }
+              {
+                "regiao": "cabeçalho da seção",
+                "componentes": [
+                  "título 'Registros importados' + contagem — origem: espelho da seção de Documentos da mesma ficha",
+                  "botão 'Anexar registro' — origem: packages/ui (Button)"
+                ]
+              },
+              {
+                "regiao": "lista",
+                "componentes": [
+                  "Card por registro com título, sourceDate formatada, pageCount — origem: packages/ui",
+                  "ImportedRecordBadge — origem: novo (justificativa: o texto da badge de D41 precisa de UM ponto de verdade para não divergir entre as 4 superfícies)"
+                ]
+              },
+              {
+                "regiao": "visualizador",
+                "componentes": [
+                  "Dialog com o arquivo — origem: packages/ui",
+                  "botão de download — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton de 3 cards",
+                  "vazio com CTA 'Anexar o primeiro registro' (botão FUNCIONAL — lição do B12)",
+                  "erro com retry"
+                ]
+              }
             ],
-            "dados": ["ImportedRecord[] do paciente, via o server component da ficha", "ctx.memberRole para o gate de read_content"],
+            "dados": [
+              "ImportedRecord[] do paciente, via o server component da ficha",
+              "ctx.memberRole para o gate de read_content"
+            ],
             "referencia": "espelho da seção de Documentos de apps/web/app/(app)/pacientes/[id]/page.tsx"
           },
           "caso_positivo": [
@@ -441,14 +574,26 @@
       "id": 2,
       "nome": "Extração por IA (foto → texto estruturado)",
       "descricao": "Foto de prontuário vira texto estruturado, editável pelo médico, pesquisável — e marcado como não-aprovado nas quatro superfícies de D41.",
-      "input": ["sprint 1 done", "decisões D40, D41, D42, D43", "api_spec (POST /api/worker/import, updateImportedRecordExtraction)", "packages/contracts/src/ports.ts atual", "packages/core/src/adapters/*"],
+      "input": [
+        "sprint 1 done",
+        "decisões D40, D41, D42, D43",
+        "api_spec (POST /api/worker/import, updateImportedRecordExtraction)",
+        "packages/contracts/src/ports.ts atual",
+        "packages/core/src/adapters/*"
+      ],
       "coder_agent_id": "ai-developer",
       "coder_pareamento": "ai-developer conduz (2.1 e 2.2 são porta de LLM e worker); pareia com frontend-developer na 2.3 (revisão da extração) e com backend-developer na 2.4 (exportação e FHIR).",
       "evaluator": {
         "agente": "evaluator",
         "como": "pnpm test verde em packages/core e packages/contracts, incluindo o teste de prompt injection por imagem; verificação manual com 5 prontuários de layouts diferentes (manuscrito, formulário impresso, receituário, folha pautada, tabela); checklist de UI §4 na feature 2.3"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "testar-sistema:falhas",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "ia_agent injeta piso (rate limit/custo, guardrails de output); integracao injeta piso (secrets, SSRF) + testar-sistema:falhas; o dado é pessoal sensível de saúde → escala para full. frontend injeta as duas skills de UI.",
       "release": false,
       "progress": "done",
@@ -568,13 +713,45 @@
             "tipo_ui": "formulario",
             "layout": "Dialog sobre a ficha — herdado de packages/ui",
             "regioes": [
-              { "regiao": "aviso permanente", "componentes": ["banner de D41 com o texto do ImportedRecordBadge + 'o arquivo original é o documento válido' — origem: espelho de components/scribe/addendum-panel.tsx (mesmo padrão de aviso legal)"] },
-              { "regiao": "contexto", "componentes": ["nome do paciente destino em destaque — origem: novo (justificativa: pegar upload no paciente errado ANTES de salvar)"] },
-              { "regiao": "arquivo", "componentes": ["visualizador de imagem/PDF com zoom — origem: novo (justificativa: não existe visualizador de arquivo no produto)"] },
-              { "regiao": "campos", "componentes": ["form dos 13 campos canônicos — origem: espelho de components/scribe/review-client.tsx", "Textarea/Input de packages/ui"] },
-              { "regiao": "estados", "componentes": ["EXTRAINDO com o arquivo já visível", "FALHOU com o erro e ação de reprocessar", "salvando com botão desabilitado", "sucesso com toast"] }
+              {
+                "regiao": "aviso permanente",
+                "componentes": [
+                  "banner de D41 com o texto do ImportedRecordBadge + 'o arquivo original é o documento válido' — origem: espelho de components/scribe/addendum-panel.tsx (mesmo padrão de aviso legal)"
+                ]
+              },
+              {
+                "regiao": "contexto",
+                "componentes": [
+                  "nome do paciente destino em destaque — origem: novo (justificativa: pegar upload no paciente errado ANTES de salvar)"
+                ]
+              },
+              {
+                "regiao": "arquivo",
+                "componentes": [
+                  "visualizador de imagem/PDF com zoom — origem: novo (justificativa: não existe visualizador de arquivo no produto)"
+                ]
+              },
+              {
+                "regiao": "campos",
+                "componentes": [
+                  "form dos 13 campos canônicos — origem: espelho de components/scribe/review-client.tsx",
+                  "Textarea/Input de packages/ui"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "EXTRAINDO com o arquivo já visível",
+                  "FALHOU com o erro e ação de reprocessar",
+                  "salvando com botão desabilitado",
+                  "sucesso com toast"
+                ]
+              }
             ],
-            "dados": ["ImportedRecord com extraction", "nome do paciente"],
+            "dados": [
+              "ImportedRecord com extraction",
+              "nome do paciente"
+            ],
             "referencia": "espelho de apps/web/components/scribe/review-client.tsx (mesma tarefa: revisar campos estruturados), mas SEM aprovação nem trava"
           },
           "caso_positivo": [
@@ -638,18 +815,28 @@
       "id": 3,
       "nome": "Migração em lote",
       "descricao": "Uma clínica sobe 200 fotos e uma planilha de pacientes, e sai com o acervo dentro da Zyma sem duplicar ninguém.",
-      "input": ["sprints 1 e 2 done", "api_spec (bulkCreatePatients estendida)", "código atual do import-wizard", "blueprint da skill design-dashboards para a tela de migração"],
+      "input": [
+        "sprints 1 e 2 done",
+        "api_spec (bulkCreatePatients estendida)",
+        "código atual do import-wizard",
+        "blueprint da skill design-dashboards para a tela de migração"
+      ],
       "coder_agent_id": "fullstack-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "teste de carga com 200 arquivos e planilha de 10.000 linhas com duplicatas propositais; acceptance criteria por feature; checklist de UI §4"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "api_endpoint que grava dado pessoal em massa → piso escala para full. frontend injeta as duas skills de UI.",
       "release": false,
-      "progress": "pending",
       "entregavel": "Lote de 200 arquivos processado com progresso visível e retomada após fechar a aba; planilha de 10.000 linhas importada parcialmente com relatório por linha e zero duplicata.",
       "progress": "standby",
+      "⚠️_chave_progress_duplicada_removida": "Este sprint tinha DUAS chaves `progress` no mesmo objeto — `\"pending\"` antes do `entregavel` e `\"standby\"` depois. JSON com chave repetida não é erro de parse: o último vence em silêncio, então a SPEC lia `standby` e QUALQUER leitor humano que parasse na primeira lia `pending`. A `pending` foi removida em 20/08/2026 pelo `docs-writer`; o valor verdadeiro sempre foi `standby`. Se aparecer de novo, é sinal de edição por concatenação em vez de por chave.",
       "risco": "medio",
       "pre_requisito": 2,
       "user_stories_ref": [],
@@ -658,7 +845,18 @@
         "decidido_por": "dono do produto",
         "razao": "Migração de acervo existe para justificar a clínica trocar de sistema. Enquanto o prontuário não tem assinatura ICP com validade jurídica (mock, aguardando retorno da BRy que não veio), migrar o acervo para a Zyma não resolve o problema da clínica — ela continua dependendo do papel. Construir o lote agora é investir na ponta errada da corrente.",
         "escopo_do_congelamento": "APENAS o lote (features 3.1 e 3.2). Os sprints 1 e 2 estão mergeados em dev e o caminho de FOTO ÚNICA existe: anexar, extrair, revisar, exportar. Não desfazer.",
-        "descongelar_quando": "a assinatura ICP tiver validade real, ou a decisão de produto mudar.",
+        "descongelar_quando": "a assinatura ICP tiver validade real (SPEC própria, ver docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md — EM ESCRITA desde 20/08/2026), ou a decisão de produto mudar.",
+        "⚠️_reclassificado_em_20_08_2026": {
+          "decisao_do_dono": "MIGRAÇÃO EM LOTE É FEATURE DO FUTURO. Não é pendência de curto prazo, não entra em fila de lançamento, e não deve ser lida como 'o sprint que falta' da SPEC-WEB-SITE.",
+          "o_que_muda_na_pratica": "O `standby` de 30/07 podia ser lido como 'congelado por algumas semanas, descongela quando a ICP sair'. Não é isso. Mesmo com a ICP pronta, o lote NÃO volta automaticamente para a fila: ele volta a ser CANDIDATO, e a priorização é decisão nova do dono. Quem for montar o roadmap não deve alocar este sprint sem perguntar.",
+          "por_que_registrado_assim": "Sprint em `standby` com um `descongelar_quando` objetivo se parece com trabalho agendado. A cada leitura, alguém recalculava se 'já dava para descongelar'. Esta linha existe para essa conta parar de ser refeita.",
+          "quem_e_quando": "dono do produto, 20/08/2026, registrado pelo `docs-writer`."
+        },
+        "⚠️_dependencia_da_SPEC_DO_ICP": {
+          "fato": "A SPEC do ICP EXISTE desde 20/08/2026: **`docs/specs/SPEC-ICP-CERTILLION.json`**, 5 sprints, todos `pending` (o levantamento antigo ficou em `RASCUNHO-SPEC-ICP-BRASIL.md`). ⚠️ **O fornecedor MUDOU: Certillion, não BRy** (D50 de lá). Ela é a condição de descongelamento DESTE sprint e, ao mesmo tempo, é onde mora a remoção do `bry-signature.ts` (B374).",
+          "o_laco_que_ninguem_deve_desfazer_sozinho": "O `BrySignatureAdapter` é o adapter de assinatura digital ICP e está condenado (B374, decisão do dono de 18/08 reafirmada em 20/08). Remover o adapter é trabalho da SPEC do ICP — e ela JÁ o absorveu (feature 1.1, passo 3). Este sprint depende do resultado dela, não o contrário. Quem mexer num lado precisa olhar o outro.",
+          "onde_mais_isso_esta_registrado": "docs/BUGS.md linha da B374 e a seção `Estado atual` do AGENTS.md."
+        },
         "revisitar_antes_de_descongelar": [
           "P10 — teto de ai_imports. Hoje é 'unlimited' em todo plano (entitlements.ts:201) e o orçamento é free tier + crédito de IA.",
           "Estratégia de storage — guardar original × comprimir no cliente × comprimir e expirar por janela (S3 lifecycle, que o projeto já usa em tmp-audio/ e exports/). A discussão de 30/07 concluiu que a premissa de D40 ('o arquivo é o registro') é imprecisa: o PAPEL é o registro, e a cópia na Zyma é referência — o que libera compressão e expiração. Confirmar com o jurídico.",
@@ -697,14 +895,53 @@
             "tipo_ui": "fluxo_multietapa",
             "layout": "app/(app)/layout.tsx (AppShell) — herdado",
             "regioes": [
-              { "regiao": "progresso", "componentes": ["indicador etapa N de M — origem: espelho de components/dashboard/patients/import-wizard.tsx (mesmo padrão de wizard)"] },
-              { "regiao": "etapa 1 — arquivos", "componentes": ["dropzone múltipla — origem: espelho de ledger-list.tsx:302-310", "lista de arquivos com miniatura e status"] },
-              { "regiao": "etapa 2 — vínculo", "componentes": ["Combobox de paciente por arquivo — origem: packages/ui/src/combobox.tsx (JÁ EXISTE, B16 — não recriar)", "ação 'criar paciente' inline"] },
-              { "regiao": "etapa 3 — resumo", "componentes": ["contagem de arquivos, custo em franquia, botão confirmar — origem: packages/ui"] },
-              { "regiao": "etapa 4 — progresso", "componentes": ["lista com estado por arquivo", "ação de reprocessar só os que falharam"] },
-              { "regiao": "estados", "componentes": ["skeleton na retomada", "vazio com CTA", "erro por arquivo com retry individual"] }
+              {
+                "regiao": "progresso",
+                "componentes": [
+                  "indicador etapa N de M — origem: espelho de components/dashboard/patients/import-wizard.tsx (mesmo padrão de wizard)"
+                ]
+              },
+              {
+                "regiao": "etapa 1 — arquivos",
+                "componentes": [
+                  "dropzone múltipla — origem: espelho de ledger-list.tsx:302-310",
+                  "lista de arquivos com miniatura e status"
+                ]
+              },
+              {
+                "regiao": "etapa 2 — vínculo",
+                "componentes": [
+                  "Combobox de paciente por arquivo — origem: packages/ui/src/combobox.tsx (JÁ EXISTE, B16 — não recriar)",
+                  "ação 'criar paciente' inline"
+                ]
+              },
+              {
+                "regiao": "etapa 3 — resumo",
+                "componentes": [
+                  "contagem de arquivos, custo em franquia, botão confirmar — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "etapa 4 — progresso",
+                "componentes": [
+                  "lista com estado por arquivo",
+                  "ação de reprocessar só os que falharam"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton na retomada",
+                  "vazio com CTA",
+                  "erro por arquivo com retry individual"
+                ]
+              }
             ],
-            "dados": ["lote persistido no servidor (não no cliente)", "ImportedRecord[] do lote", "franquia disponível de ai_imports"],
+            "dados": [
+              "lote persistido no servidor (não no cliente)",
+              "ImportedRecord[] do lote",
+              "franquia disponível de ai_imports"
+            ],
             "referencia": "espelho estrutural de components/dashboard/patients/import-wizard.tsx; blueprint gerado pela skill design-dashboards antes de implementar"
           },
           "caso_positivo": [
@@ -779,13 +1016,24 @@
       "id": 4,
       "nome": "Canal de suporte (lado do usuário)",
       "descricao": "Usuário abre chamado dentro do app, acompanha o status e recebe a resposta por e-mail e no sino.",
-      "input": ["data_models (SupportTicket, SupportMessage)", "api_spec (createSupportTicket, replySupportTicket)", "decisão D44", "apps/web/lib/email-templates.ts (criado no B1)"],
+      "input": [
+        "data_models (SupportTicket, SupportMessage)",
+        "api_spec (createSupportTicket, replySupportTicket)",
+        "decisão D44",
+        "apps/web/lib/email-templates.ts (criado no B1)"
+      ],
       "coder_agent_id": "fullstack-developer",
       "evaluator": {
         "agente": "evaluator",
         "como": "teste de isolamento entre tenants; teste de envio de e-mail com o provedor mockado; acceptance criteria por feature; checklist de UI §4"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:full", "testar-sistema:falhas", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:full",
+        "testar-sistema:falhas",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "database + api_endpoint com dado pessoal (o corpo do ticket pode conter PHI mesmo com o aviso) → full. integracao (e-mail) injeta testar-sistema:falhas. frontend injeta as duas de UI.",
       "release": false,
       "progress": "done",
@@ -846,13 +1094,48 @@
             "tipo_ui": "listagem",
             "layout": "app/(app)/layout.tsx (AppShell) — herdado, com skipBillingGate",
             "regioes": [
-              { "regiao": "header da página", "componentes": ["PageHeader com título e contagem — origem: components/dashboard/page-header.tsx", "botão 'Novo chamado' — origem: packages/ui"] },
-              { "regiao": "toolbar", "componentes": ["filtro de status — origem: espelho de app/(app)/encontros/page.tsx (filtro em searchParams)", "ordenação por última mensagem"] },
-              { "regiao": "conteúdo", "componentes": ["lista de Card com assunto, categoria, status e tempo relativo — origem: packages/ui", "paginação — origem: packages/ui/pagination"] },
-              { "regiao": "thread", "componentes": ["TicketThread — origem: novo (justificativa: não existe componente de conversa no produto)", "Textarea de resposta — origem: packages/ui", "aviso de não escrever dado de paciente — origem: espelho de apps/site/components/contact-form.tsx:167-170"] },
-              { "regiao": "estados", "componentes": ["skeleton de 5 cards", "vazio com CTA 'Abrir o primeiro chamado' (botão FUNCIONAL)", "erro com retry"] }
+              {
+                "regiao": "header da página",
+                "componentes": [
+                  "PageHeader com título e contagem — origem: components/dashboard/page-header.tsx",
+                  "botão 'Novo chamado' — origem: packages/ui"
+                ]
+              },
+              {
+                "regiao": "toolbar",
+                "componentes": [
+                  "filtro de status — origem: espelho de app/(app)/encontros/page.tsx (filtro em searchParams)",
+                  "ordenação por última mensagem"
+                ]
+              },
+              {
+                "regiao": "conteúdo",
+                "componentes": [
+                  "lista de Card com assunto, categoria, status e tempo relativo — origem: packages/ui",
+                  "paginação — origem: packages/ui/pagination"
+                ]
+              },
+              {
+                "regiao": "thread",
+                "componentes": [
+                  "TicketThread — origem: novo (justificativa: não existe componente de conversa no produto)",
+                  "Textarea de resposta — origem: packages/ui",
+                  "aviso de não escrever dado de paciente — origem: espelho de apps/site/components/contact-form.tsx:167-170"
+                ]
+              },
+              {
+                "regiao": "estados",
+                "componentes": [
+                  "skeleton de 5 cards",
+                  "vazio com CTA 'Abrir o primeiro chamado' (botão FUNCIONAL)",
+                  "erro com retry"
+                ]
+              }
             ],
-            "dados": ["SupportTicket[] do tenant com contagem de mensagens", "SupportMessage[] do ticket aberto"],
+            "dados": [
+              "SupportTicket[] do tenant com contagem de mensagens",
+              "SupportMessage[] do ticket aberto"
+            ],
             "referencia": "espelho de app/(app)/encontros/page.tsx para o padrão de listagem com filtro em URL; blueprint da skill design-dashboards antes de implementar"
           },
           "caso_positivo": [
@@ -921,13 +1204,21 @@
       "id": 5,
       "nome": "Pentest — apps/web e apps/site",
       "descricao": "Teste ofensivo contra a própria aplicação, cobrindo as superfícies criadas nesta SPEC e as das correções B1-B33.",
-      "input": ["sprints 1-4 done", "docs/BUGS.md (follow-ups não feitos)", "docs/REGRA-ACESSO-DADO-CLINICO.md", "relatório de sprints anteriores"],
+      "input": [
+        "sprints 1-4 done",
+        "docs/BUGS.md (follow-ups não feitos)",
+        "docs/REGRA-ACESSO-DADO-CLINICO.md",
+        "relatório de sprints anteriores"
+      ],
       "coder_agent_id": "security-auditor",
       "evaluator": {
         "agente": "evaluator",
         "como": "relatório com um verdicto por alvo (não explorável | explorável com PoC | inconclusivo); todo achado 🔴/🟡 vira linha em docs/BUGS.md com reprodução; o teste de prompt injection por imagem entra na suíte permanente"
       },
-      "gates": ["testar-sistema:features", "verificar-seguranca:auth"],
+      "gates": [
+        "testar-sistema:features",
+        "verificar-seguranca:auth"
+      ],
       "gates_razao": "Features de categoria auth injetam verificar-seguranca:auth em full. O `pentest` NÃO é gate automático — está aqui como sprint porque o dono pediu explicitamente (autofill-por-categoria.md).",
       "modo": "OPT-IN, contra ambiente de preview do próprio time — nunca contra terceiro.",
       "release": false,
@@ -1015,165 +1306,25 @@
       ]
     },
     {
-      "id": 7,
-      "nome": "Assinatura ICP-Brasil de verdade (BRy)",
-      "descricao": "Tirar a assinatura do mock. O adapter da BRy JÁ EXISTE e está completo — este sprint valida contra a API real, fecha as lacunas que só aparecem com latência de verdade, e sinaliza o estado na interface.",
-      "contexto_de_origem": "A BRy respondeu em 31/07/2026 (contato do JV). Modelo escolhido: pay-as-you-go (~R$2 por assinatura), com migração para assinatura (a partir de R$600/mês) se o volume justificar. Conta criada em cloud.bry.com.br. Ambiente de homologação tem 10 créditos grátis.",
-      "nao_e_greenfield": {
-        "ja_existe": [
-          "SignaturePort com 3 métodos (packages/core/src/ports/signature.ts:54-58): createAuthLink, completeAuth, signPdf",
-          "BrySignatureAdapter COMPLETO (packages/core/src/adapters/bry-signature.ts, 228 linhas): token com cache, POST /api/service/psc/link, GET /api/service/authentication/info, POST /fw/v1/pdf/kms/lote/assinaturas, hosts hom e prod, mapa de erro 401/403→AuthExpired, 402→NoCredits, 422→Rejected",
-          "MockSignatureAdapter com a tarja 'SEM VALIDADE JURÍDICA' (mock-signature.ts:62-68)",
-          "buildSignature() com fail-closed em produção (apps/web/lib/signature.ts:22-42)",
-          "Modelo SignatureSession — modo plantão, 8h, credencial PSC em Json, state anti-CSRF (schema.prisma:533-553)",
-          "Quatro actions (lib/actions/signature.ts): getSignatureState, startSignatureAuth, signDocument (ADRB), signProntuario (ADRT)",
-          "Rota de callback com validação de state, dono e expiração (app/api/assinatura/callback/route.ts)",
-          "UI completa (components/scribe/signature-panel.tsx) com select de provedor e modo plantão",
-          "Envs já declaradas: SIGNATURE_ADAPTER, BRY_CLIENT_ID, BRY_CLIENT_SECRET, BRY_ENV",
-          "8 testes (adapters/signature.test.ts), 5 deles do adapter da BRy contra fetch falso"
-        ],
-        "o_que_falta": "Credencial real, validação contra endpoints que NUNCA foram exercitados de verdade, e oito lacunas mapeadas em `lacunas_conhecidas`."
-      },
-      "lacunas_conhecidas": [
-        { "id": "L1", "gravidade": "alta", "item": "CORRIDA entre render do PDF e icpSignedAt", "detalhe": "signature.ts:393 grava o PDF com o `content` daquele instante; :417-420 grava icpSignedAt, que fecha a trava de 30 min. Entre os dois há uma chamada de rede. Com mock é instantâneo; com PIN/push real leva minutos, e nesse intervalo editEntryWithinWindow (actions/prontuario.ts:229-233) ainda aceita reescrever content e contentHash. Resultado: assinatura que atesta texto que já mudou. É o bug mais grave do sprint e SÓ se manifesta com o adapter real." },
-        { "id": "L2", "gravidade": "alta", "item": "A UI não distingue mock de real", "detalhe": "A tarja só existe DENTRO dos bytes do PDF. O médico vê badge 'Assinado ICP' e toast idênticos nos dois adapters. `signatureProviders` (lib/signature.ts:15) exporia isso e é código morto, nunca importado." },
-        { "id": "L3", "gravidade": "alta", "item": "O acervo já assinado pelo mock carrega a tarja para sempre", "detalhe": "Não há rotina de invalidação nem de re-assinatura. Trocar o adapter só afeta assinaturas NOVAS. Documento 'assinado' no beta é juridicamente nulo e parece válido na tela." },
-        { "id": "L4", "gravidade": "media", "item": "GET /psc-list não existe no código", "detalhe": "A lista de provedores é enum Zod hardcoded (contracts/signature.ts:10-16) renderizado direto no select. O JV citou /psc-list na conversa com a BRy. Adotá-lo substitui o enum como fonte de verdade — é decisão nova, ver P15." },
-        { "id": "L5", "gravidade": "media", "item": "'API de Assinatura Médica' (CFM/CFF) ≠ o endpoint implementado", "detalhe": "O adapter usa o endpoint GENÉRICO de PDF da Integra. A BRy tem um produto específico no padrão CFM/CFF, com repo de exemplo em gitlab.com/brytecnologia-team/integracao/api-assinatura. Para prontuário, sob CFM 2.381/2024, o produto específico é a posição mais segura. Ver P16." },
-        { "id": "L6", "gravidade": "media", "item": "Falha de autorização é silenciosa", "detalhe": "O callback escreve ?assinatura=erro&motivo=… (route.ts:24,79) com 5 motivos possíveis, e encontros/page.tsx:80 desestrutura só {f,p} e descarta. O usuário nunca sabe por que não conectou." },
-        { "id": "L7", "gravidade": "media", "item": "Retry após ERRO regrava a mesma chave e pode cobrar duas vezes", "detalhe": "A chave signed/ é determinística por doc.id (signature.ts:244) e o guard de re-assinatura só olha signatureStatus === 'ASSINADO', que não é setado no caminho de erro. Com crédito cobrado por assinatura, isso é dinheiro." },
-        { "id": "L8", "gravidade": "baixa", "item": "Pontos cegos de teste no adapter da BRy", "detalhe": "Nunca são asseridos: a URL do endpoint de assinatura, os headers kms_type/kms_data/Authorization (o parâmetro init é declarado e jamais lido), todo o payload dados_assinatura, o multipart, a conversão de lifetime 8h→8, os hosts de produção, e o cache do app token." }
-      ],
-      "input": ["sprint 6 done", "docs/overnight/02-regras-de-negocio.md §2.2 e §2.3 — a fonte real da arquitetura de assinatura", "docs/analise-icp-esus-rnds.md", "credenciais da BRy (homologação primeiro)"],
-      "coder_agent_id": "backend-developer",
-      "evaluator": {
-        "agente": "evaluator",
-        "como": "Assinatura real em homologação, verificada com validador externo (o do ITI ou o Adobe Reader) provando que o PDF tem assinatura ICP válida e o carimbo do tempo em ADRT; testes de regressão dos 8 existentes verdes; L1 provado por teste que simula latência."
-      },
-      "gates": ["testar-sistema:features", "testar-sistema:falhas", "verificar-seguranca:full", "conserta-design-ruim", "acessibilidade"],
-      "gates_razao": "integracao com provedor externo que custa dinheiro por chamada → piso escala para full + testar-sistema:falhas. auth (credencial PSC, sessão de 8h, callback com state) reforça o full. frontend na sinalização de estado injeta as duas de UI.",
-      "release": false,
-      "progress": "pending",
-      "entregavel": "Um prontuário aprovado é assinado com certificado real em homologação, o PDF passa em validador externo, e a interface distingue com clareza assinatura de teste de assinatura válida.",
-      "risco": "alto",
-      "pre_requisito": 6,
-      "user_stories_ref": [],
-      "features": [
-        {
-          "id": "7.1",
-          "categoria": "integracao",
-          "descricao": "Exercitar o adapter contra a homologação da BRy e corrigir o que quebrar. É trabalho exploratório, não implementação — os endpoints NUNCA foram chamados de verdade.",
-          "caso_positivo": [
-            "1. Gerar a chave de API na Bry Cloud e configurar BRY_CLIENT_ID, BRY_CLIENT_SECRET, BRY_ENV=hom, SIGNATURE_ADAPTER=bry no ambiente local.",
-            "2. Percorrer o fluxo inteiro com um certificado em nuvem de teste: conectar (createAuthLink → callback → completeAuth), assinar um documento (ADRB) e um prontuário (ADRT).",
-            "3. Para CADA divergência entre o que o adapter manda e o que a API espera, registrar: o que foi enviado, o que voltou, o que a doc diz. O relatório do Épico 5 já previa isso: 'divergências práticas de campo do multipart podem aparecer no 1º teste real'.",
-            "4. Validar o PDF assinado em validador EXTERNO (validar.iti.gov.br ou Adobe Reader) — não basta a API responder 200.",
-            "5. Confirmar que o ADRT traz carimbo do tempo, que é o que sustenta a retenção de 20 anos.",
-            "6. Fechar as lacunas de teste L8: assertar a URL do endpoint de assinatura, os headers kms_*, o payload dados_assinatura e o multipart."
-          ],
-          "casos_alternativos": [
-            "E se o multipart divergir: é a divergência mais provável. Corrigir o adapter, não a expectativa.",
-            "E se a resposta trouxer campo com nome diferente: o adapter já normaliza snake_case→camelCase em completeAuth; estender se necessário.",
-            "E se acabarem os 10 créditos de homologação: pedir mais à BRy antes de tocar produção. NÃO testar em produção para economizar crédito de homologação.",
-            "E se o certificado de teste expirar no meio: o erro tem que ser SignatureAuthExpiredError e a sessão marcada EXPIRADA, não erro genérico.",
-            "E se a API demorar mais que o timeout do runtime: medir o tempo real de assinatura com PIN/push e ajustar; é o dado que alimenta a L1.",
-            "E se o endpoint retornar 402 (sem créditos): já mapeado, mas confirmar que a mensagem em pt-BR chega ao médico."
-          ],
-          "acceptance_criteria": [
-            "Um documento e um prontuário assinados em homologação, com o PDF validado em ferramenta EXTERNA",
-            "ADRT com carimbo do tempo confirmado no validador",
-            "Relatório de divergências entre o adapter e a API real, com o que mudou",
-            "Testes de L8 escritos: URL, headers kms_*, dados_assinatura, multipart, lifetime 8h→8",
-            "Tempo real de assinatura medido e registrado (alimenta a 7.2)"
-          ]
-        },
-        {
-          "id": "7.2",
-          "categoria": "database",
-          "descricao": "Fechar a corrida entre o render do PDF e o icpSignedAt (L1) — o bug que só existe com latência real.",
-          "caso_positivo": [
-            "1. Hoje signature.ts:393 renderiza o PDF com o content do instante, e :417-420 grava icpSignedAt depois da rede. Entre os dois, editEntryWithinWindow ainda aceita reescrever content e contentHash.",
-            "2. Bloquear a edição ASSIM QUE a assinatura começa, não quando termina. Opções a avaliar: um estado intermediário (ASSINANDO) no ProntuarioEntry, ou o próprio prontuarioLock passar a considerar assinatura em curso.",
-            "3. Registrar no AuditLog o contentHash que foi efetivamente assinado, para haver prova de qual versão o PDF atesta.",
-            "4. Se a assinatura falhar, destravar — não deixar a entry presa em ASSINANDO para sempre.",
-            "5. Teste que SIMULA latência (adapter falso que demora) e prova que a edição é recusada durante a janela."
-          ],
-          "casos_alternativos": [
-            "E se o médico já estiver com o formulário aberto quando a assinatura começa: o salvamento tem que ser recusado com mensagem clara, não silenciosamente descartado.",
-            "E se a assinatura travar e nunca voltar: timeout que destrava, com a entry voltando ao estado anterior e o AuditLog registrando.",
-            "E se duas assinaturas concorrentes do mesmo prontuário: a segunda encontra o estado e recusa.",
-            "E se o PDF já existir (pdfKey preenchido): hoje signProntuario é idempotente nisso (:379-397); manter."
-          ],
-          "acceptance_criteria": [
-            "Teste com adapter lento: editEntryWithinWindow recusa durante a assinatura",
-            "Teste: assinatura que falha destrava a entry",
-            "Teste: assinatura travada expira e destrava",
-            "AuditLog registra o contentHash assinado",
-            "Migration, se houver estado novo, é aditiva"
-          ]
-        },
-        {
-          "id": "7.3",
-          "categoria": "frontend",
-          "tipo_ui": "detalhe",
-          "descricao": "A interface distingue assinatura de teste de assinatura válida (L2), e o acervo assinado no mock é tratado (L3).",
-          "caso_positivo": [
-            "1. Hoje o médico vê badge 'Assinado ICP' idêntico nos dois adapters — a tarja só existe dentro dos bytes do PDF. Expor o modo na UI: `signatureProviders` (lib/signature.ts:15) existe para isso e é código morto.",
-            "2. Enquanto SIGNATURE_ADAPTER for mock, TODA superfície que mostra assinatura avisa que é teste: o painel, o badge da lista de documentos (documents-list.tsx:286) e o download.",
-            "3. Marcar no banco quais assinaturas vieram do mock, para que o aviso sobreviva à troca do adapter — senão, depois de ligar a BRy, os documentos antigos passam a parecer válidos.",
-            "4. Decidir e implementar o destino do acervo mock (ver P17): re-assinar, marcar como inválido, ou apagar. Documento assinado por mock é juridicamente nulo.",
-            "5. Mostrar o erro de autorização do callback (L6): os 5 motivos existem e ninguém lê. encontros/page.tsx:80 descarta o query param."
-          ],
-          "casos_alternativos": [
-            "E se o documento foi assinado por mock e o adapter agora é BRy: o aviso permanece no documento antigo.",
-            "E se o médico tentar compartilhar documento assinado por mock: avisar antes, porque o share serve o assinado (share.ts:237-238).",
-            "E se a sessão PSC expirar no meio da lista de documentos: mensagem clara e caminho de reconectar, não erro por documento.",
-            "E se não houver CRM: já é bloqueado hoje; manter a mensagem."
-          ],
-          "acceptance_criteria": [
-            "Com SIGNATURE_ADAPTER=mock, toda superfície de assinatura avisa que é teste",
-            "Documento assinado por mock continua marcado depois de trocar o adapter",
-            "Os 5 motivos de falha do callback chegam ao usuário",
-            "Baseline tipo_ui=detalhe aplicado",
-            "375px e passada de acessibilidade"
-          ]
-        },
-        {
-          "id": "7.4",
-          "categoria": "api_endpoint",
-          "descricao": "Endurecer o caminho de erro e de custo (L7), agora que cada assinatura custa dinheiro.",
-          "caso_positivo": [
-            "1. Retry após ERRO regrava a mesma chave signed/ determinística por doc.id, e o guard só olha signatureStatus === 'ASSINADO'. Com custo por assinatura, uma falha parcial pode cobrar duas vezes.",
-            "2. Registrar tentativa de assinatura, não só sucesso — para haver rastro do que foi cobrado.",
-            "3. Idempotência: se a API da BRy oferecer chave de idempotência, usar. Se não, guardar o signatureId antes de gravar o PDF.",
-            "4. Expor o consumo: quantas assinaturas foram feitas no período, para o dono acompanhar o custo. O painel admin tem lugar para isso.",
-            "5. Rate limit por médico, para sessão roubada não queimar crédito em laço — o mesmo raciocínio do B44."
-          ],
-          "casos_alternativos": [
-            "E se a BRy cobrar e a gravação no S3 falhar: o crédito já foi gasto; registrar para reconciliação, não fingir que não aconteceu.",
-            "E se o 402 (sem créditos) chegar: mensagem clara ao médico E alerta ao dono, porque bloqueia o trabalho clínico.",
-            "E se o mesmo documento for assinado duas vezes por corrida: a segunda encontra signatureId e recusa."
-          ],
-          "acceptance_criteria": [
-            "Teste: retry após erro não gera cobrança dupla",
-            "Teste: 402 produz mensagem em pt-BR e alerta",
-            "Contagem de assinaturas do período disponível",
-            "Rate limit por médico testado"
-          ]
-        }
-      ]
-    },
-    {
       "id": 6,
       "nome": "Revisão de UI/UX do apps/web",
       "descricao": "Passada de design nas superfícies novas e nas dívidas do beta, com a skill design-dashboards.",
-      "input": ["sprint 5 done e achados 🔴 corrigidos", "docs/design-system-app.md", "packages/ui/src/styles/theme.css", "blueprints gerados nos sprints anteriores"],
+      "input": [
+        "sprint 5 done e achados 🔴 corrigidos",
+        "docs/design-system-app.md",
+        "packages/ui/src/styles/theme.css",
+        "blueprints gerados nos sprints anteriores"
+      ],
       "coder_agent_id": "frontend-developer",
       "evaluator": {
         "agente": "design-review",
         "como": "checklist de criterios-ui.md §4 em TODA tela tocada, mais a autoauditoria do Passo 7 da skill design-dashboards (regiões implementadas, 4 situações por bloco, tokens, cards com CTA de ≤2 palavras, gráfico com título-pergunta, tabela com piso mínimo, 375px real, interativo funcionando)"
       },
-      "gates": ["testar-sistema:features", "conserta-design-ruim", "acessibilidade"],
+      "gates": [
+        "testar-sistema:features",
+        "conserta-design-ruim",
+        "acessibilidade"
+      ],
       "gates_razao": "Sprint puramente frontend. Fecha a fase do produto voltado ao usuário antes de o trabalho migrar para o admin — por isso release:true e o bloco de fechamento em full.",
       "release": true,
       "progress": "done",
@@ -1232,18 +1383,84 @@
       ]
     }
   ],
-  "sprint_7_nota": "Sprint 7 foi acrescentado em 31/07/2026, depois que a BRy respondeu (contato do JV). Ver o array `sprints`. Ele DESTRAVA o sprint 3, cujo standby era condicionado a 'a assinatura ICP ter validade real'.",
+  "sprint_7_nota": "REMOVIDO em 20/08/2026 por decisão do dono: a assinatura ICP-Brasil virou SPEC própria. O levantamento original foi preservado em docs/specs/RASCUNHO-SPEC-ICP-BRASIL.md. ATUALIZAÇÃO de 20/08/2026, mesmo dia: a SPEC nova JÁ EXISTE — docs/specs/SPEC-ICP-CERTILLION.json — e o fornecedor mudou de BRy para Certillion (decisão D50). O rascunho está marcado como CONSUMIDO; a fonte da verdade da assinatura ICP é a SPEC nova. Sobre a ORDEM: a decisão do dono era escrever a SPEC depois da SPEC-ASSISTENTE-IA; escrever foi antecipado porque as credenciais chegaram, mas a IMPLEMENTAÇÃO precisa de confirmação do dono antes de começar. O sprint 3 (migração em lote) continua em standby, condicionado a 'a assinatura ICP ter validade real' — revisitar quando a SPEC nova fechar.",
   "decisoes_pendentes_do_dono": [
-    { "id": "P10", "sprint": 2, "feature": "2.2", "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D46: teto padrão numérico (sugestão 100/mês por clínica), igual para todos os planos, com override por tenant no admin. A precificação por plano fica para quando houver dado de uso." },
-    { "id": "P11", "sprint": 3, "feature": "3.1", "pergunta": "Teto de arquivos por lote de migração?", "impacto": "medio" },
-    { "id": "P12", "sprint": 4, "feature": "4.2", "pergunta": "A lista de chamados mostra os do tenant inteiro ou só os do próprio usuário?", "impacto": "medio", "estado": "RESOLVIDA em 30/07/2026 — virou a decisão D45: visibilidade por papel (MEDICO e SECRETARIA veem o próprio; ADMIN e ADMIN,MEDICO veem tudo)." },
-    { "id": "P13", "sprint": 3, "feature": "3.2", "pergunta": "CPF já cadastrado na importação: PULAR ou ATUALIZAR por default?", "impacto": "medio — atualizar pode sobrescrever dado bom com dado velho da planilha" },
-    { "id": "P14", "sprint": 2, "feature": "2.3", "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D47: o runner ENTRA, antes da feature 4.2." },
-    { "id": "P19", "sprint": 7, "feature": "7.1", "pergunta": "O prontuário deve ser assinado em ADRT ('com carimbo', 1 crédito) ou no perfil COMPLETO/ARQUIVAMENTO (1,5 créditos)?", "impacto": "ALTO e novo — apareceu na tabela de preços da BRy. O código usa ADRT hoje, e docs/overnight/02-regras-de-negocio.md:59 travou 'ADRT para prontuário'. Mas prontuário tem retenção de 20 ANOS (CFM 1.821/2007), e o problema do ADRT é que, quando o certificado do médico expira (1 a 3 anos), verificar a assinatura passa a depender de dados de revogação que podem não existir mais. O perfil de ARQUIVAMENTO existe exatamente para isso: embute a cadeia de validação inteira. Meio crédito a mais por prontuário para garantir verificabilidade em 2046. CONFERIR na doc do perfil o que ele embute, e então decidir — mas a resposta provável é sim. Não se aplica aos documentos, que vão pela API Médica." },
-    { "id": "P15", "sprint": 7, "feature": "7.1", "pergunta": "Adotar GET /psc-list como fonte da lista de provedores, ou manter o enum Zod hardcoded?", "impacto": "medio — o enum (contracts/signature.ts:10-16) é simples e testável, mas fica desatualizado se a BRy mudar a oferta. Decidir depois de ver o que /psc-list devolve na homologação." },
-    { "id": "P16", "sprint": 7, "feature": "7.1", "pergunta": "API de Assinatura Médica ou endpoint genérico de PDF?", "impacto": "ALTO", "estado": "RESOLVIDA em 31/07/2026 pela própria documentação da BRy — virou D48: AS DUAS, para artefatos diferentes. Ver a decisão." },
-    { "id": "P17", "sprint": 7, "feature": "7.3", "pergunta": "O que fazer com os documentos já assinados pelo mock?", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — NÃO re-assinar. Eles ficam marcados como assinatura de teste, de forma permanente e visível, e o histórico é preservado. Nenhum crédito gasto com acervo de beta." },
-    { "id": "P18", "sprint": 7, "feature": null, "pergunta": "O orçamento muda: assinatura custa crédito por uso.", "impacto": "alto", "estado": "RESOLVIDA em 31/07/2026 — virou D49: modelo de crédito com recarga automática, mesmo padrão do crédito de IA. Registrado no AGENTS.md como exceção consciente ao free tier." }
+    {
+      "id": "P10",
+      "sprint": 2,
+      "feature": "2.2",
+      "pergunta": "Qual o custo por página de extração, e ele entra na franquia atual ou vira cobrança separada?",
+      "impacto": "alto",
+      "estado": "RESOLVIDA em 31/07/2026 — virou D46: teto padrão numérico (sugestão 100/mês por clínica), igual para todos os planos, com override por tenant no admin. A precificação por plano fica para quando houver dado de uso."
+    },
+    {
+      "id": "P11",
+      "sprint": 3,
+      "feature": "3.1",
+      "pergunta": "Teto de arquivos por lote de migração?",
+      "impacto": "medio"
+    },
+    {
+      "id": "P12",
+      "sprint": 4,
+      "feature": "4.2",
+      "pergunta": "A lista de chamados mostra os do tenant inteiro ou só os do próprio usuário?",
+      "impacto": "medio",
+      "estado": "RESOLVIDA em 30/07/2026 — virou a decisão D45: visibilidade por papel (MEDICO e SECRETARIA veem o próprio; ADMIN e ADMIN,MEDICO veem tudo)."
+    },
+    {
+      "id": "P13",
+      "sprint": 3,
+      "feature": "3.2",
+      "pergunta": "CPF já cadastrado na importação: PULAR ou ATUALIZAR por default?",
+      "impacto": "medio — atualizar pode sobrescrever dado bom com dado velho da planilha"
+    },
+    {
+      "id": "P14",
+      "sprint": 2,
+      "feature": "2.3",
+      "pergunta": "Entra vitest+RTL em apps/web, ou os acceptance criteria de componente viram manuais?",
+      "impacto": "alto",
+      "estado": "RESOLVIDA em 31/07/2026 — virou D47: o runner ENTRA, antes da feature 4.2."
+    },
+    {
+      "id": "P19",
+      "sprint": 7,
+      "feature": "7.1",
+      "pergunta": "O prontuário deve ser assinado em ADRT ('com carimbo', 1 crédito) ou no perfil COMPLETO/ARQUIVAMENTO (1,5 créditos)?",
+      "impacto": "ALTO e novo — apareceu na tabela de preços da BRy. O código usa ADRT hoje, e docs/overnight/02-regras-de-negocio.md:59 travou 'ADRT para prontuário'. Mas prontuário tem retenção de 20 ANOS (CFM 1.821/2007), e o problema do ADRT é que, quando o certificado do médico expira (1 a 3 anos), verificar a assinatura passa a depender de dados de revogação que podem não existir mais. O perfil de ARQUIVAMENTO existe exatamente para isso: embute a cadeia de validação inteira. Meio crédito a mais por prontuário para garantir verificabilidade em 2046. CONFERIR na doc do perfil o que ele embute, e então decidir — mas a resposta provável é sim. Não se aplica aos documentos, que vão pela API Médica."
+    },
+    {
+      "id": "P15",
+      "sprint": 7,
+      "feature": "7.1",
+      "pergunta": "Adotar GET /psc-list como fonte da lista de provedores, ou manter o enum Zod hardcoded?",
+      "impacto": "medio — o enum (contracts/signature.ts:10-16) é simples e testável, mas fica desatualizado se a BRy mudar a oferta. Decidir depois de ver o que /psc-list devolve na homologação."
+    },
+    {
+      "id": "P16",
+      "sprint": 7,
+      "feature": "7.1",
+      "pergunta": "API de Assinatura Médica ou endpoint genérico de PDF?",
+      "impacto": "ALTO",
+      "estado": "RESOLVIDA em 31/07/2026 pela própria documentação da BRy — virou D48: AS DUAS, para artefatos diferentes. Ver a decisão."
+    },
+    {
+      "id": "P17",
+      "sprint": 7,
+      "feature": "7.3",
+      "pergunta": "O que fazer com os documentos já assinados pelo mock?",
+      "impacto": "alto",
+      "estado": "RESOLVIDA em 31/07/2026 — NÃO re-assinar. Eles ficam marcados como assinatura de teste, de forma permanente e visível, e o histórico é preservado. Nenhum crédito gasto com acervo de beta."
+    },
+    {
+      "id": "P18",
+      "sprint": 7,
+      "feature": null,
+      "pergunta": "O orçamento muda: assinatura custa crédito por uso.",
+      "impacto": "alto",
+      "estado": "RESOLVIDA em 31/07/2026 — virou D49: modelo de crédito com recarga automática, mesmo padrão do crédito de IA. Registrado no AGENTS.md como exceção consciente ao free tier."
+    }
   ],
   "gaps_conhecidos": [
     "Não há PRD: user_stories_ref está vazio em todos os sprints. As decisões D40-D44 substituem a rastreabilidade. Se a fase crescer, rodar criar-prd e retroalimentar.",

@@ -111,3 +111,36 @@ export async function withShareToken<T>(
     return fn(tx);
   });
 }
+
+/**
+ * Contexto para o lookup ANÔNIMO da verificação de documento
+ * (`/verificar/{protocolo}` — sprint 3 da SPEC-ICP-CERTILLION).
+ *
+ * `Document` tem RLS com duas políticas: `tenant_isolation` (emitir, listar e
+ * assinar, via withTenant) e `public_verification_lookup`, que só libera SELECT
+ * da linha cujo `verificationProtocol` casa com `app.verification_protocol`.
+ * Como o farmacêutico abre a rota sem conta (logo sem tenant), ela seta ESTE
+ * guc — e continua enxergando no máximo uma linha, nunca a tabela.
+ *
+ * 🔴 O protocolo é o SEGREDO: ele vai impresso no rodapé e dentro do QR, e a
+ * defesa contra enumeração é a ENTROPIA (≥128 bits, ver
+ * `generateVerificationProtocol` em apps/web/lib/pdf-medical.ts), não rate
+ * limit — a app roda em serverless e limite em memória não vale entre
+ * instâncias.
+ *
+ * ⚠️ A linha destrancada carrega `title`, que é `"Receita de <nome COMPLETO do
+ * paciente>"`. Quem chama daqui seleciona campo a campo; devolver a linha
+ * inteira vaza o nome que a D55 mandou não mostrar.
+ *
+ * Mesmo cuidado do withShareToken: `set_config(..., true)` é transaction-local
+ * (seguro sob o pooler do Neon) e o protocolo vai como parâmetro vinculado.
+ */
+export async function withVerificationProtocol<T>(
+  protocolo: string,
+  fn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.verification_protocol', ${protocolo}, true)`;
+    return fn(tx);
+  });
+}

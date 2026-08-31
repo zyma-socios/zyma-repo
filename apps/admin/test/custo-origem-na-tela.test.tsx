@@ -52,6 +52,29 @@ function periodo(over: { vemDaEnv: boolean; periodo?: string }): Resultado {
   };
 }
 
+/**
+ * O consumo MEDIDO do mês — a coluna que o sprint 7 acrescentou (D116).
+ *
+ * ⚠️ Os casos deste arquivo são sobre a ORIGEM DO ESTIMADO (B244), então o
+ * medido entra no estado mais neutro possível: com chamadas e com preço, para
+ * não desviar a asserção para os ramos de ausência. Os ramos do medido têm
+ * arquivo próprio (`medido-ao-lado-do-estimado.test.tsx`).
+ */
+function medido(over: Partial<Parameters<typeof ApiCostBlock>[0]["medido"]> = {}) {
+  return {
+    chave: "t1",
+    chamadas: 120,
+    chamadasSemPreco: 0,
+    custoMicros: 102_000_000,
+    inputTokens: 1_000,
+    outputTokens: 500,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+    ...over,
+  };
+}
+
 describe("a ficha do cliente diz de onde vem o custo", () => {
   /**
    * ☠️ A TRAVA CENTRAL. Sem ela, apagar `avgCostVemDaEnv` da tela devolve o
@@ -62,6 +85,7 @@ describe("a ficha do cliente diz de onde vem o custo", () => {
       <ApiCostBlock
         current={periodo({ vemDaEnv: true })}
         previous={periodo({ vemDaEnv: true, periodo: "2026-07" })}
+        medido={medido()}
       />,
     );
 
@@ -80,6 +104,7 @@ describe("a ficha do cliente diz de onde vem o custo", () => {
       <ApiCostBlock
         current={periodo({ vemDaEnv: false })}
         previous={periodo({ vemDaEnv: false, periodo: "2026-07" })}
+        medido={medido()}
       />,
     );
 
@@ -97,6 +122,7 @@ describe("a ficha do cliente diz de onde vem o custo", () => {
       <ApiCostBlock
         current={periodo({ vemDaEnv: true })}
         previous={periodo({ vemDaEnv: true, periodo: "2026-07" })}
+        medido={medido()}
       />,
     );
 
@@ -115,6 +141,7 @@ describe("a ficha do cliente diz de onde vem o custo", () => {
       <ApiCostBlock
         current={periodo({ vemDaEnv: true })}
         previous={periodo({ vemDaEnv: true, periodo: "2026-07" })}
+        medido={medido()}
       />,
     );
 

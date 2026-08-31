@@ -12,7 +12,7 @@ import {
   TableRow,
   tableRowTrigger,
 } from "@repo/ui/table";
-import type { OrganizationListItem } from "@/lib/actions/clients";
+import type { FranquiaDoAssistente, OrganizationListItem } from "@/lib/actions/clients";
 import { StatusBadge } from "./status-badge";
 import { buildSortHref, sortDirectionOf, type ClientsListState } from "./list-url";
 import { SortHeaderLink } from "./sort-header-link";
@@ -71,6 +71,7 @@ export function ClientsTable({
   items,
   state,
   suspensos,
+  franquia,
 }: {
   items: OrganizationListItem[];
   state: ClientsListState;
@@ -80,14 +81,22 @@ export function ClientsTable({
    * carregar noção de suspensão — o cruzamento é de apresentação.
    */
   suspensos: Set<string>;
+  /**
+   * A franquia do assistente das clínicas desta página (sprint 7, D112).
+   *
+   * ☠️ FRANQUIA DE MENSAGENS, NÃO CUSTO. A coluna se chama "IA (mês)" numa tela
+   * de dinheiro, e é por isso que este comentário existe: o `AC-7.3.2` pede
+   * "usadas / limite", e custo não tem denominador.
+   */
+  franquia: Record<string, FranquiaDoAssistente>;
 }) {
   return (
     <Table label="Lista de clientes" zebra>
       <TableCaption>
         Clientes da Zyma com plano, status de assinatura e próxima cobrança; em
-        telas largas, também número de membros e data de cadastro. As colunas
-        Cliente e Cadastro são ordenáveis. Selecione um cliente para ver o
-        detalhe.
+        telas largas, também número de membros, consumo de mensagens do assistente
+        no mês e data de cadastro. As colunas Cliente, IA (mês) e Cadastro são
+        ordenáveis. Selecione um cliente para ver o detalhe.
       </TableCaption>
       <TableHeader>
         <TableRow>
@@ -111,6 +120,22 @@ export function ClientsTable({
           <TableHead>Próxima cobrança</TableHead>
           <TableHead numeric from="xl">
             Membros
+          </TableHead>
+          {/*
+            ⚠️ SÓ A PARTIR DE `xl`, e a opção correspondente entra no
+            `SortSelect` — é a regressão do B49 escrita como critério
+            (`AC-7.3.4`). Sem as duas metades, ordenar por consumo ficaria
+            inalcançável entre 640 e 1280px, que é exatamente o buraco que o
+            sprint 5 abriu e consertou uma vez.
+          */}
+          <TableHead numeric from="xl" sortDirection={sortDirectionOf(state, "ia")}>
+            <SortHeaderLink
+              coluna="ia"
+              hrefInicial={buildSortHref(state, "ia")}
+              direcao={sortDirectionOf(state, "ia")}
+            >
+              IA (mês)
+            </SortHeaderLink>
           </TableHead>
           <TableHead from="xl" sortDirection={sortDirectionOf(state, "createdAt")}>
             <SortHeaderLink
@@ -183,6 +208,9 @@ export function ClientsTable({
             <TableCell numeric mobile="hidden" from="xl" label="Membros">
               {item.memberCount}
             </TableCell>
+            <TableCell numeric mobile="hidden" from="xl" label="IA (mês)">
+              <CelulaDeIa franquia={franquia[item.tenantId]} />
+            </TableCell>
             {/* Fora do card: no celular ninguém varre uma lista procurando data
                 de cadastro, e a linha custava +29px por card (+13%) — sobre 50
                 clientes, ~1.450px de rolagem a mais. E fora da tabela abaixo de
@@ -204,5 +232,65 @@ export function ClientsTable({
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+/**
+ * A célula "IA (mês)" — **usadas / limite** (AC-7.3.2, AC-7.3.3, AC-7.3.5).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O DENOMINADOR É A COLUNA INTEIRA. Sem ele, "412" não diz nada.
+ *
+ * O critério é explícito e a razão está escrita nele: sem o limite ao lado,
+ * ninguém sabe se a clínica está confortável ou raspando o teto — que é a única
+ * decisão que esta coluna existe para permitir (calibrar a franquia da D112).
+ * Um número absoluto exigiria abrir a ficha de cada uma para saber o plano.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ QUATRO ESTADOS, E TRÊS DELES NÃO SÃO NÚMERO — confundi-los é o defeito
+ * desta família:
+ *
+ *   · **sem consumo** → `"—"`. ⛔ NUNCA `0 / 500`. Zero e ausência de dado são
+ *     coisas diferentes (AC-7.3.5), e um `0` numa coluna ordenável convida a ler
+ *     "esta clínica tentou e não conseguiu".
+ *   · **sem plano resolvido** (`limite === 0`) → `"412 / sem plano"`. Teto zero
+ *     é o fail-closed do resolvedor de entitlements, não um teto. Quem fala
+ *     nesse caso é o gate de assinatura, não esta coluna.
+ *   · **plano sem teto** (`limite === null`) → `"412 / ilimitado"`. `null` é
+ *     ILIMITADO, não desconhecido — e a conta ingênua quebra em silêncio aqui:
+ *     `null * 0.75` é `0`, e uma franquia que nunca acaba passaria a aparecer
+ *     como esgotada com uso zero. É a lição do `aiQuotaWarning`, na tela.
+ *   · **no teto** → marcado. Sem destaque, o sinal se perde numa lista de 50
+ *     linhas e ninguém revisa os números da D112 (AC-7.3.3).
+ *
+ * ⚠️ E O LIMITE MOSTRADO É O **DA EXCEÇÃO** quando houver uma. Mostrar o do
+ * plano faria a célula afirmar que a clínica está raspando um teto que não é o
+ * dela. O `title` diz que é exceção — sem isso, quem compara duas linhas do
+ * mesmo plano com denominadores diferentes conclui que a tela está errada.
+ */
+function CelulaDeIa({ franquia }: { franquia: FranquiaDoAssistente | undefined }) {
+  /*
+   * `undefined` (clínica fora do mapa) e `usadas === 0` caem no MESMO ramo, e
+   * têm de cair: as duas querem dizer "não consumiu no mês". A distinção entre
+   * elas é interna ao leitor e não muda nada para quem lê a tela.
+   */
+  if (!franquia || franquia.usadas === 0) {
+    return <span className="text-muted">—</span>;
+  }
+
+  const { usadas, limite, porExcecao } = franquia;
+  const noTeto = limite !== null && limite > 0 && usadas >= limite;
+  const denominador = limite === null ? "ilimitado" : limite === 0 ? "sem plano" : String(limite);
+
+  return (
+    <span
+      className="flex flex-col items-end gap-1"
+      title={porExcecao ? "O teto desta clínica vem de uma exceção, não do plano." : undefined}
+    >
+      <span className="tabular-nums">
+        {usadas} / {denominador}
+      </span>
+      {noTeto ? <Badge variant="warning">No teto</Badge> : null}
+    </span>
   );
 }

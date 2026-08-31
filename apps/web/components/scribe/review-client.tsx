@@ -6,7 +6,9 @@ import { ChevronDown, ChevronUp, PenLine, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { prontuarioLock } from "@repo/core";
 import {
+  ALTERACAO_SEM_CONFIRMACAO,
   CANONICAL_FIELDS,
+  SALVAMENTO_SEM_CONFIRMACAO,
   type CanonicalFieldKey,
   type EncounterType,
   type StructuredProntuario,
@@ -37,6 +39,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { Textarea } from "@repo/ui/textarea";
+import { chamarAction } from "@/lib/chamar-action";
 import { approveSession, saveDraftEdits } from "@/lib/actions/scribe";
 import { editEntryWithinWindow } from "@/lib/actions/prontuario";
 import { AddendumPanel, type AddendumRow } from "./addendum-panel";
@@ -192,6 +195,49 @@ export function ReviewClient({
     return out as StructuredProntuario;
   }
 
+  /**
+   * ☠️ SALVAR TEXTO CLÍNICO — e a única frase de **LEITURA** desta fatia.
+   * **B446**, fatia 4b.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita**. Sem
+   * ele, uma promessa rejeitada aqui custava o pior desfecho desta tela — o
+   * médico revisou o prontuário, clicou em Salvar, leu **zero** toasts e ficou
+   * com o botão preso em "Carregando…", sem saber se o texto foi para algum
+   * lugar.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 POR QUE A FRASE É DE LEITURA, NUM BOTÃO ESCRITO "SALVAR"
+   *
+   * A regra permanente decide pela **consequência de repetir**, não pelo verbo —
+   * e os dois destinos deste handler CONVERGEM:
+   *
+   *   • `saveDraftEdits` → `prontuarioDraft.update` com o mesmo payload. Nada é
+   *     criado; o segundo salvamento deixa exatamente o mesmo estado.
+   *   • `editEntryWithinWindow` → `prontuarioEntry.update` com o mesmo `content`
+   *     e o `contentHash` recalculado pela MESMA fórmula determinística. E se a
+   *     janela de 30 min fechar no meio, a segunda tentativa é recusada com
+   *     frase de gente (*"A janela de edição encerrou…"*), não com jargão.
+   *
+   * ⛔ **E a frase de escrita seria conselho vazio, medido.** Ela manda *"confira
+   * nesta tela"*, e esta tela **não consegue** mostrar se o salvamento pegou: os
+   * campos são semeados por `useState(() => …)`, que roda uma vez — com
+   * `initialStructured` novo chegando por prop (que é o que o `router.refresh()`
+   * produz), o campo leu `'dor de cabeça'` **antes e depois** (28/08/2026, jsdom,
+   * `react@19.2.7`). O médico conferiria o próprio rascunho local e concluiria o
+   * que já achava. É a armadilha da `CONEXAO_SEM_RESPOSTA`, por outro caminho.
+   *
+   * ✅ A mesma medição mata o medo do outro lado: o refresh **não** destrói o que
+   * o médico está digitando. O estado sobrevive; é o que ele revela que é nulo.
+   *
+   * ⚠️ **Por isso não há `executarGesto` — e não é omissão, é o TIPO.**
+   * `FraseSemGesto` não aceita gesto, e chamar `router.refresh()` logo depois
+   * seria burlar o contrato com passos extras.
+   *
+   * ⚠️ O `router.refresh()` que continua abaixo é de outro assunto: ele responde
+   * a uma RECUSA que o servidor de fato deu (a janela fechou), e aí há um estado
+   * novo conhecido para buscar — o painel de adendo no lugar dos campos.
+   */
   async function save() {
     setSaving(true);
     /*
@@ -204,18 +250,28 @@ export function ReviewClient({
      * Salvar no rascunho um prontuário já aprovado não teria efeito nenhum no
      * registro — a entry é o que vale, e o médico acharia que corrigiu.
      */
-    const res = editingApproved
-      ? await editEntryWithinWindow({
-          entryId: approved!.entryId,
-          structured: buildStructured(),
-        })
-      : await saveDraftEdits({
-          sessionId,
-          structured: buildStructured(),
-          editedFields: [...editedNow] as CanonicalFieldKey[],
-          templateId,
-        });
+    const res = await chamarAction(
+      () =>
+        editingApproved
+          ? editEntryWithinWindow({
+              entryId: approved!.entryId,
+              structured: buildStructured(),
+            })
+          : saveDraftEdits({
+              sessionId,
+              structured: buildStructured(),
+              editedFields: [...editedNow] as CanonicalFieldKey[],
+              templateId,
+            }),
+      {
+        semResposta: SALVAMENTO_SEM_CONFIRMACAO,
+        /* Rótulo ESTÁTICO de desenvolvedor, nos dois ramos: nada da tela entra. */
+        rotulo: editingApproved ? "salvar-correcao-na-janela" : "salvar-rascunho",
+      },
+    );
     setSaving(false);
+    /* `null` quer dizer *o médico já foi avisado pelo helper*. */
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       // A janela pode ter fechado entre abrir a tela e clicar: recarregar traz
@@ -227,16 +283,69 @@ export function ReviewClient({
     if (editingApproved) router.refresh();
   }
 
+  /**
+   * ☠️ O ATO QUE FECHA O PRONTUÁRIO — e a decisão de trava que vai CONTRA o
+   * padrão desta fatia. **B446**, fatia 4b.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 CLASSE DE ESCRITA, MESMO REPETIR CONVERGINDO — e é o dado que decide
+   *
+   * Medido: `DRAFT_STATE_TRANSITIONS.APROVADO === []`
+   * (`packages/contracts/src/enums.ts:67`, *"estado terminal"*), e `approveDraft`
+   * chama `assertTransition` **antes** do `createEntry`. Uma segunda aprovação
+   * portanto **não** cria uma segunda `ProntuarioEntry`.
+   *
+   * ⛔ E ainda assim a frase de leitura estava proibida aqui, porque ela promete
+   * um desfecho legível — *"tente de novo, a resposta vai dizer isso"*, como a
+   * `CANCELAMENTO_SEM_CONFIRMACAO` promete. A resposta que volta é
+   * `InvalidTransitionError`: **`"Transição inválida: APROVADO → APROVADO"`**
+   * (`packages/core/src/errors.ts:17`), que o `toast.error(res.error)` logo
+   * abaixo joga inteira na tela. A promessa seria falsa no instante em que fosse
+   * escrita (B432).
+   *
+   * ✅ A frase de escrita, ao contrário, é verdadeira nas duas metades: não
+   * afirma falha, e aqui **há mesmo o que conferir**. Medido no mesmo banco de
+   * prova: com `approved` mudando de `null` para objeto, a tela passa a dizer
+   * "Janela de correção aberta" e "Aprovado" — tudo derivado de PROP, não de
+   * estado semeado. O `router.refresh()` revela.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * 🔴 A TRAVA **PERMANECE** NO CAMINHO FELIZ — o `setApproving(false)` saiu de
+   * depois do `await` e passou a morar só nos ramos de saída.
+   *
+   * `approve()` não navega: só recarrega. Enquanto o RSC não volta, esta barra de
+   * ações continua montada e o botão continua clicável — e o segundo clique
+   * alcança `approveSession` de novo, para colher o jargão do parágrafo acima. A
+   * trava não vira armadilha porque, quando o refresh chega, `approved` deixa de
+   * ser nulo, `editingApproved` vira `true` e o bloco inteiro sai de cena sozinho.
+   *
+   * ✅ E ela **compra mesmo** o segundo clique: o `Button` de `packages/ui`
+   * neutraliza o handler enquanto carrega
+   * (`onClick={carregando ? undefined : props.onClick}`), com `aria-disabled` em
+   * vez de `disabled` para não roubar o foco. Se fosse só pintura, a decisão não
+   * valeria nada — e é isso que o caso `a trava BARRA o segundo clique` afirma.
+   */
   async function approve() {
     setApproving(true);
-    const res = await approveSession({
-      sessionId,
-      structured: buildStructured(),
-      editedFields: [...editedNow] as CanonicalFieldKey[],
-    });
-    setApproving(false);
-    if (!res.ok) {
-      toast.error(res.error);
+    const res = await chamarAction(
+      () =>
+        approveSession({
+          sessionId,
+          structured: buildStructured(),
+          editedFields: [...editedNow] as CanonicalFieldKey[],
+        }),
+      {
+        /* ESCRITA: ver o bloco acima. Não afirma falha, manda CONFERIR — e o
+           gesto é o que torna a conferência possível. */
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "aprovar-prontuario",
+        executarGesto: () => router.refresh(),
+      },
+    );
+    if (!res || !res.ok) {
+      setApproving(false);
+      /* `null` quer dizer *o médico já foi avisado pelo helper*. */
+      if (res) toast.error(res.error);
       return;
     }
     toast.success("Prontuário aprovado.");
@@ -448,8 +557,28 @@ export function ReviewClient({
           )}
         </div>
 
-        {/* Lateral: transcrição + documentos + compartilhar */}
-        <aside className="flex flex-col gap-4">
+        {/*
+          Lateral: transcrição + documentos + compartilhar.
+
+          ⚠️ `min-w-0` é o que impede a coluna de ESTOURAR a viewport no
+          celular, e o número foi MEDIDO no gate `conserta-design-ruim` do
+          sprint 2 do ICP (bancada a 375px, folha compilada):
+
+            sem `min-w-0` → trilha do grid 395,5px numa caixa de 343px,
+                            `documentElement.scrollWidth` 412 contra 375 de
+                            viewport = 37px de rolagem horizontal na página
+            com `min-w-0` → trilha 343px, scrollWidth 375, sem rolagem
+
+          A causa é a regra do grid: item de grid nasce com `min-width:auto`,
+          então o seu min-content vira piso da trilha. Aqui o min-content de
+          395,5px vem do `<span class="truncate">` do título do documento no
+          `signature-panel` — `truncate` traz `white-space:nowrap`, e o texto
+          inteiro (283,8px) sobe pela árvore. O `min-w-0` do próprio span não
+          resolve: quem precisa poder encolher é o ITEM DO GRID.
+          ⚠️ Sem efeito de ≥1024px para cima (trilha fixa de 20rem): medido
+          320px de largura e sem estouro, com e sem a classe.
+        */}
+        <aside className="flex min-w-0 flex-col gap-4">
           <Card className="overflow-hidden p-0">
             <button
               type="button"

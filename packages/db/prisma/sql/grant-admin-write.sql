@@ -359,3 +359,64 @@ GRANT SELECT, INSERT ON "CompanyCostTier" TO zyma_admin;
 -- cresce ou mingua — a pergunta por trás de "quanto tenho".
 -- ----------------------------------------------------------------------------
 GRANT SELECT, INSERT ON "CompanyCashBalance" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- CONSUMO MEDIDO DE IA (SPEC-ASSISTENTE-IA sprint 2, D110/D111/D120).
+--
+-- ⚠️ ACHADO S2 do gate `verificar-seguranca:full` do sprint. O sprint fez duas
+-- coisas assimétricas: abriu `aiCallUsage`/`aiModelPrice` na allowlist de
+-- CÓDIGO do painel (`apps/admin/scripts/admin-access-rules.mjs`) e revogou a
+-- escrita do `zyma_app` em `AiModelPrice` por migration — que VAI para
+-- produção. O terceiro passo, este arquivo, ficou de fora. Resultado sem estas
+-- linhas: em produção o `zyma_admin` teria privilégio ZERO nas duas tabelas
+-- novas, e o `zyma_app` acabou de perder a escrita numa delas — não sobraria
+-- ninguém capaz de cadastrar preço.
+--
+-- ⚠️ POR QUE O `lint` DO ADMIN NÃO PEGOU: `check-grants-vs-code.mjs` cruza os
+-- GRANTs com o que o código de fato EXECUTA, não com a allowlist de models.
+-- Nenhuma tela toca estas tabelas ainda (é o sprint 7), então não havia
+-- operação a cobrar. O guard está certo; a lacuna é que ainda não tem
+-- consumidor — e por isso ela só apareceria em produção, em silêncio.
+-- ----------------------------------------------------------------------------
+
+-- O painel SOMA o consumo e NÃO o escreve: quem grava é o runtime que fez a
+-- chamada, no instante dela — é isso que permite carimbar o preço vigente. E é
+-- justamente por a linha não poder ter sido escrita por quem está sendo medido
+-- que ela vale como base de repasse (ver `20260820130200`, que fecha o
+-- UPDATE/DELETE do `zyma_app` aqui).
+--
+-- BYPASSRLS é necessário para somar cross-tenant E para enxergar a linha de
+-- `tenantId` NULO, que é o consumo da própria Zyma.
+GRANT SELECT ON "AiCallUsage" TO zyma_admin;
+
+-- O preço é da EMPRESA e é o painel quem o cadastra. O `zyma_app` teve a
+-- escrita revogada em `20260820130100` justamente para que a fonte do
+-- `costMicros` não seja editável por quem está sendo medido — sem este GRANT
+-- não sobra ninguém que possa cadastrar preço em produção.
+--
+-- ⚠️ UPDATE deliberadamente FORA (decisão do dono, 20/08/2026). Preço se
+-- corrige criando linha de VIGÊNCIA nova, não editando a antiga — é para isso
+-- que o `effectiveFrom` existe. Editar apagaria a série histórica que a D111
+-- foi desenhada para preservar, e o relatório de um mês fechado passaria a
+-- mostrar outro número sem nada indicando que mudou. Mesma disciplina do
+-- `CompanyCostRule` acima, do `CompanyCashBalance` e do `costMicros` carimbado
+-- (D110). Sem DELETE pela mesma razão.
+GRANT SELECT, INSERT ON "AiModelPrice" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- CONSUMO DE ASSINATURAS ICP-BRASIL (SPEC-ICP-CERTILLION sprint 5, feature 5.2).
+--
+-- O painel SOMA os atos cobrados (linhas com "transactionId", INV-4) e agrupa
+-- por tenant — e NÃO escreve: quem grava a tentativa é a orquestração do
+-- apps/web (4.1), no instante do ato. É a mesma forma de "AiCallUsage" acima:
+-- o valor do número vem de ele não poder ter sido escrito por quem o exibe.
+--
+-- BYPASSRLS é necessário para agrupar cross-tenant — a tabela tem RLS por
+-- tenant e o painel responde pela credencial da instalação inteira (D57).
+-- Não há campo clínico na tabela (ver o comentário estrutural na allowlist do
+-- admin, apps/admin/scripts/admin-access-rules.mjs).
+--
+-- A view agregada "signature_monthly_consumption" JÁ tem SELECT para o
+-- zyma_admin (migration 20260830150000); esta linha cobre a leitura direta da
+-- tabela, que a view não substitui (a view não tem tenant nem bytes).
+GRANT SELECT ON "SignatureAttempt" TO zyma_admin;

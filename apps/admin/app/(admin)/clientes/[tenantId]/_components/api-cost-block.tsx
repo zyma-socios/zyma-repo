@@ -2,7 +2,7 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import { Alert, AlertDescription } from "@repo/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@repo/ui/card";
-import { formatBRL } from "@repo/contracts";
+import { estadoDoCusto, formatBRL, type QuebraDeConsumo } from "@repo/contracts";
 import { formatPeriodLabel } from "@/lib/period";
 import type { AdminActionResult, EstimatedApiCost } from "@/lib/actions/clients";
 
@@ -55,9 +55,19 @@ function vemDaEnvFrom(...results: AdminActionResult<EstimatedApiCost>[]): boolea
 export function ApiCostBlock({
   current,
   previous,
+  medido,
 }: {
   current: AdminActionResult<EstimatedApiCost>;
   previous: AdminActionResult<EstimatedApiCost>;
+  /**
+   * O consumo MEDIDO POR CHAMADA do mês corrente (sprint 7, D116).
+   *
+   * ⚠️ Obrigatório, não opcional. Um `medido?` faria a coluna sumir em silêncio
+   * no dia em que alguém esquecesse de passá-la — e a informação que a D116
+   * existe para dar é justamente a DIFERENÇA entre as duas, que só se lê com as
+   * duas na tela.
+   */
+  medido: QuebraDeConsumo;
 }) {
   const avgCostCents = avgCostFrom(current, previous);
   const vemDaEnv = vemDaEnvFrom(current, previous);
@@ -132,8 +142,28 @@ export function ApiCostBlock({
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <PeriodCost label="Período atual" result={current} />
-          <PeriodCost label="Período anterior" result={previous} />
+          <PeriodCost label="Estimado — período atual" result={current} />
+          <PeriodCost label="Estimado — período anterior" result={previous} />
+        </div>
+
+        {/*
+          ☠️ O MEDIDO ENTRA AO LADO DO ESTIMADO, E OS DOIS FICAM (D116).
+
+          ⛔ Trocar a estimativa pelo medido apagaria exatamente a informação que
+          esta tela existe para dar. A doutrina é do `company-cost.ts` e é
+          anterior a este sprint: *"a DIFERENÇA entre eles é que diz se a
+          estimativa ainda serve"*. Até agora a frase era aspiracional, porque só
+          existia um dos dois lados.
+
+          ⚠️ E o aviso do B244, logo acima, NÃO sai por "agora temos o medido".
+          Ele diz de onde vem o número ESTIMADO, e é ele que torna a diferença
+          interpretável: sem saber se a estimativa vem de uma regra ou do `.env`,
+          uma diferença de 40% não diz se a régua está errada ou se o mês foi
+          atípico.
+        */}
+        <div className="mt-4 rounded-lg border border-border px-4 py-3">
+          <p className="text-overline uppercase text-text-2">Medido por chamada — mês corrente</p>
+          <MedidoPorChamada medido={medido} estimado={current} />
         </div>
       </CardContent>
     </Card>
@@ -194,4 +224,126 @@ function PeriodBody({ result }: { result: AdminActionResult<EstimatedApiCost> })
       </p>
     </>
   );
+}
+
+/**
+ * O MEDIDO POR CHAMADA, e a diferença contra o estimado (AC-7.2.1 / AC-7.2.3).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * (1) A DIFERENÇA APARECE COM O SINAL, inclusive quando é NEGATIVA.
+ *
+ * Esconder o sinal — mostrar módulo, ou só destacar quando o medido passa do
+ * estimado — é o jeito de a estimativa nunca ser corrigida. Medido ABAIXO do
+ * estimado significa que a régua está cara, e isso vale dinheiro exatamente
+ * igual ao caso contrário; a única razão de alguém preferir esconder é que o
+ * número "para baixo" parece boa notícia. Está no critério de propósito.
+ *
+ * (2) TRÊS AUSÊNCIAS, NÃO UMA. E confundi-las é o defeito desta família:
+ *
+ *   · clínica SEM CHAMADA no período → "sem medição no período". ⛔ Nunca
+ *     "R$ 0,00", que afirmaria que a IA desta clínica foi de graça.
+ *   · chamadas SEM PREÇO cadastrado → "custo indisponível", com os tokens
+ *     continuando medidos. É o `estadoDoCusto` decidindo, não um `if` local.
+ *   · ESTIMATIVA indisponível (a env não configurada) → há medido, mas não há
+ *     contra o que comparar. A diferença some; o medido fica.
+ *
+ * (3) A COMPARAÇÃO É FEITA EM MICROS, dos dois lados.
+ *
+ * O estimado vem em CENTAVOS (`estimatedTotalCents`) e o medido em MICROS. 1
+ * centavo = 10.000 micros. Comparar os dois crus dá um erro de quatro ordens de
+ * grandeza que NÃO parece erro: uma diferença de 0,004% onde a verdadeira é de
+ * 40%.
+ */
+function MedidoPorChamada({
+  medido,
+  estimado,
+}: {
+  medido: QuebraDeConsumo;
+  estimado: AdminActionResult<EstimatedApiCost>;
+}) {
+  const estado = estadoDoCusto(medido);
+
+  if (estado === "sem_consumo") {
+    return (
+      <>
+        <p className="mt-1 text-h3 text-text-2">Sem medição no período</p>
+        <p className="mt-0.5 text-small text-muted">
+          Nenhuma chamada a modelo de linguagem foi registrada para esta clínica no mês corrente.
+        </p>
+      </>
+    );
+  }
+
+  if (estado === "indisponivel") {
+    return (
+      <>
+        <p className="mt-1 text-h3 text-text-2">Indisponível</p>
+        <p className="mt-0.5 text-small text-muted">
+          {medido.chamadas} {medido.chamadas === 1 ? "chamada medida" : "chamadas medidas"}, nenhuma
+          com preço cadastrado para o modelo. Os tokens estão registrados; o custo delas, não.
+        </p>
+      </>
+    );
+  }
+
+  /*
+   * A estimativa só serve de comparação quando ela EXISTE e é do mesmo período.
+   * `current` é o período atual, que é o mesmo mês do medido — a `getClientDetail`
+   * usa `currentPeriodSaoPaulo()` para os dois.
+   */
+  const estimadoCents =
+    estimado.ok && estimado.data.available ? estimado.data.estimatedTotalCents : null;
+  const diferencaMicros =
+    estimadoCents === null ? null : medido.custoMicros - estimadoCents * 10_000;
+
+  return (
+    <>
+      <p className="mt-1 text-h2 tabular-nums text-text">{reaisDeMicros(medido.custoMicros)}</p>
+      <p className="mt-0.5 text-xs text-muted">
+        {medido.chamadas} {medido.chamadas === 1 ? "chamada" : "chamadas"} ao modelo
+        {estado === "parcial"
+          ? ` · piso: ${medido.chamadasSemPreco} sem preço cadastrado`
+          : ""}
+      </p>
+      {diferencaMicros === null ? (
+        <p className="mt-2 text-small text-text-2">
+          Sem estimativa configurada para comparar — a diferença entre as duas é a informação, e ela
+          precisa das duas.
+        </p>
+      ) : (
+        <p className="mt-2 text-small text-text-2">
+          Diferença contra o estimado:{" "}
+          <span className="tabular-nums font-medium text-text">
+            {diferencaMicros >= 0 ? "+" : "−"}
+            {reaisDeMicros(Math.abs(diferencaMicros))}
+          </span>{" "}
+          {diferencaMicros >= 0
+            ? "— o medido está acima da régua."
+            : "— o medido está abaixo da régua."}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Micros → texto de moeda, com o mesmo cuidado do painel de IA.
+ *
+ * ☠️ "R$ 0,00" É RESERVADO PARA ZERO. Um gasto real de 1.994 micros
+ * (R$ 0,001994 — o valor medido no banco de dev em 21/08/2026) formatado em
+ * reais imprime `R$ 0,00`, que é o mesmo texto de "não gastou". Esta tela existe
+ * para separar as duas coisas; deixar o formatador refundi-las por arredondamento
+ * reabriria a mesma classe pela porta de trás.
+ *
+ * ⚠️ Duplicado de propósito com `financeiro/ia/_components/formato.ts` — os dois
+ * são formatação de tela e moram na tela. Se um terceiro consumidor aparecer, aí
+ * sim vale um lugar comum; antes disso, o compartilhamento custa mais que a
+ * cópia. (A cópia carrega o docblock junto, que é o que impede a lição de morrer
+ * numa delas.)
+ */
+const BRL_MICROS = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+function reaisDeMicros(micros: number): string {
+  if (micros === 0) return BRL_MICROS.format(0);
+  if (micros > 0 && micros < 5_000) return `menos de ${BRL_MICROS.format(0.01)}`;
+  return BRL_MICROS.format(micros / 1_000_000);
 }

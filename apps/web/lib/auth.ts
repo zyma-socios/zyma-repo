@@ -171,6 +171,10 @@ export const auth = betterAuth({
     },
     additionalFields: {
       crm: { type: "string", required: false, input: true },
+      // UF do CRM (sprint 3 da SPEC-ICP-CERTILLION). Sem declarar aqui a coluna
+      // existe no banco mas o Better Auth não a lê nem a grava — o campo ficaria
+      // permanentemente nulo, e o PDF imprimiria só o CRM para sempre.
+      crmUf: { type: "string", required: false, input: true },
       // Versão dos termos aceita no signup (Épico 7) — o hook abaixo converte
       // em TermsAcceptance com IP/UA. Google (OAuth) não envia → TermsGate
       // colhe o aceite no 1º acesso autenticado.

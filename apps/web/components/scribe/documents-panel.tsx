@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { Download, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
+  AVISO_DOWNLOAD_SEM_VALIDADE,
+  EMISSAO_SEM_CONFIRMACAO,
+  FALHA_AO_BAIXAR_DOCUMENTO,
   DOCUMENT_KIND_LABEL,
   ENCOUNTER_TYPE_LABEL,
   type DocumentKind,
@@ -25,12 +28,22 @@ import {
 import { Label } from "@repo/ui/label";
 import { Textarea } from "@repo/ui/textarea";
 import { getDocumentUrl, issueDocument } from "@/lib/actions/documents";
+import { rotuloDeArtefato } from "@/lib/rotulo-de-artefato";
 
 export interface IssuedDocument {
   id: string;
   kind: DocumentKind;
   title: string;
   createdAtISO: string;
+  /**
+   * Qual adapter assinou, lido da COLUNA `signatureAdapter`.
+   *
+   * ⚠️ Este painel é a QUARTA superfície de download (achado A2 do gate
+   * `testar-sistema:features`), e fica na MESMA tela do painel de assinatura
+   * — o médico vê o aviso de modo teste de um lado e baixava sem aviso do
+   * outro. `null` é documento anterior à migration do sprint 2.
+   */
+  signatureAdapter?: string | null;
 }
 
 /** Sugestão de corpo por tipo, a partir do prontuário aprovado. */
@@ -74,28 +87,138 @@ export function DocumentsPanel({
     setBody(suggestBody(k, structured));
   }
 
+  /**
+   * ☠️ O CLIQUE SEMPRE RESPONDE, E O BOTÃO SEMPRE DESTRAVA.
+   *
+   * `onClick={generate}` DESCARTA esta promessa: se ela rejeitar, o React não
+   * mostra nada. Era o IRMÃO do achado 🔴 do `download` logo abaixo, vivo no
+   * mesmo arquivo — `issueDocument` fazia a checagem do encontro fora do `try`
+   * e rejeitava. Medido pelo gate, com o clique dado:
+   *
+   *     toasts no DOM      : 0
+   *     botão "Gerar PDF"  : preso em aria-busy="true" PARA SEMPRE
+   *
+   * 🔴 Resposta nenhuma E nenhuma segunda ação possível — nem a de conferir. O
+   * médico conclui que não saiu nada e emite a SEGUNDA receita sobre o mesmo
+   * ato clínico, sem exclusão (invariante 4), sem backfill (D56), sem
+   * reescrita do PDF assinado (invariante 6). Por isso o `finally`.
+   *
+   * ⚠️ A action já não rejeita mais (devolve `{ ok: false }` com frase para o
+   * médico). Este `catch` é a OUTRA ponta e não é redundância: server action
+   * falha também ANTES de chegar ao servidor — rede caiu, deploy trocou no
+   * meio, resposta não desserializa. Aí não há `{ ok: false }` que chegue.
+   *
+   * ⛔ E o que ele mostra NÃO afirma que falhou (B432): daqui não dá para saber
+   * se a linha foi gravada — `withTenant` é transação interativa e a resposta
+   * pode ter se perdido na volta. A frase é do `@repo/contracts`, e vem
+   * acompanhada do `router.refresh()`: mandar conferir a lista sem recarregá-la
+   * é conselho vazio.
+   */
   async function generate() {
     if (!kind) return;
     setPending(true);
-    const res = await issueDocument({ patientId, entryId: entryId ?? undefined, sessionId, kind, body });
-    setPending(false);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao gerar." : res.error);
+
+    let res: Awaited<ReturnType<typeof issueDocument>>;
+    /*
+     * ⚠️ O `try` cobre A CHAMADA, e só ela — o mesmo desenho da fronteira do
+     * commit em `issueDocument`. Envolver também o que vem depois faria uma
+     * exceção do `window.open` dizer *"não recebemos confirmação"* sobre um
+     * documento CONFIRMADO: a mesma classe de afirmação falsa (B432), só que
+     * na ponta oposta.
+     */
+    try {
+      res = await issueDocument({ patientId, entryId: entryId ?? undefined, sessionId, kind, body });
+    } catch {
+      /* O diálogo fica ABERTO de propósito: o corpo digitado é trabalho do
+         médico e o desfecho é incerto — fechá-lo custaria o texto sem nenhum
+         ganho. A lista atrás dele é recarregada para a instrução do toast ser
+         executável. */
+      router.refresh();
+      toast.error(EMISSAO_SEM_CONFIRMACAO);
+      return;
+    } finally {
+      setPending(false);
+    }
+
+    if (!res.ok) {
+      toast.error(res.error);
       return;
     }
-    toast.success(`${DOCUMENT_KIND_LABEL[kind]} gerado.`);
-    window.open(res.data.url, "_blank", "noopener");
+
+    /*
+     * ═════════════════════════════════════════════════════════════════════
+     * ☠️ `ok: true` QUER DIZER QUE O DOCUMENTO EXISTE — achado **R1** 🔴 do
+     * gate `testar-sistema:falhas` (4ª rodada).
+     *
+     * A action só devolve `ok` DEPOIS do commit, e a URL é um passo posterior
+     * a ele: pode faltar. Antes, uma falha nesse passo virava `ok: false`, o
+     * painel mostrava *"Não foi possível gerar o documento agora. Tente de
+     * novo"* e **retornava sem recarregar a lista** — o médico não via o
+     * documento, clicava de novo, e saía a SEGUNDA receita válida com outro
+     * protocolo sobre o mesmo ato clínico. Sem exclusão (invariante 4), sem
+     * backfill (D56), sem reescrita do PDF assinado (invariante 6).
+     *
+     * Então aqui a lista é recarregada e o diálogo fecha SEMPRE. O que muda é
+     * só o que o médico lê — e nenhuma das duas frases pode dizer que falhou,
+     * porque não falhou.
+     */
     setKind(null);
     router.refresh();
-  }
-
-  async function download(id: string) {
-    const res = await getDocumentUrl(id);
-    if (!res.ok || !res.data) {
-      toast.error(res.ok ? "Falha ao baixar." : res.error);
+    const rotulo = DOCUMENT_KIND_LABEL[kind].toLowerCase();
+    if (res.data?.url) {
+      toast.success(`Documento gerado (${rotulo}).`);
+      window.open(res.data.url, "_blank", "noopener");
       return;
     }
-    window.open(res.data.url, "_blank", "noopener");
+    toast.warning(
+      `Documento gerado (${rotulo}). Não foi possível abrir o arquivo agora — baixe pela lista de documentos.`,
+    );
+  }
+
+  /**
+   * ☠️ O CLIQUE SEMPRE RESPONDE — o `onClick` abaixo DESCARTA esta promessa.
+   *
+   * `onClick={() => download(d.id)}` não espera nem trata: se esta função
+   * rejeitar, o React não mostra nada, o botão não muda e sobra um
+   * `unhandledrejection` (achado 🔴 dos gates `conserta-design-ruim` e
+   * `acessibilidade` A10 da 3ª rodada — medido no navegador: **zero** toasts).
+   *
+   * 🔴 E o silêncio é caro exatamente AQUI: esta é a lista que o aviso da
+   * emissão manda o médico usar (*"baixe pela lista de documentos"*). Sem
+   * resposta, ele conclui que não saiu nada e emite a SEGUNDA receita sobre o
+   * mesmo ato clínico — sem exclusão (invariante 4), sem backfill (D56), sem
+   * reescrita do PDF assinado (invariante 6).
+   *
+   * ⚠️ A action já não rejeita mais (ela devolve `{ ok: false }` com frase para
+   * o médico). Este `catch` é a OUTRA ponta e não é redundância: server action
+   * também falha antes de chegar ao servidor — rede caiu, deploy trocou no
+   * meio, resposta não desserializa. Nesses casos não há `{ ok: false }` que
+   * chegue.
+   */
+  async function download(id: string) {
+    try {
+      const res = await getDocumentUrl(id);
+      if (!res.ok || !res.data) {
+        toast.error(res.ok ? FALHA_AO_BAIXAR_DOCUMENTO : res.error);
+        return;
+      }
+      /* Mesmo aviso e mesma razão do `documents-list`: o download é o momento em
+         que o papel sai do sistema. Ver o docblock de `IssuedDocument`. */
+      if (documents.find((d) => d.id === id)?.signatureAdapter === "mock") {
+        /* Texto ÚNICO, de `@repo/contracts`: a mesma frase já foi escrita à mão
+           três vezes neste sprint (achado A14). */
+        toast.warning(AVISO_DOWNLOAD_SEM_VALIDADE.titulo, {
+          description: AVISO_DOWNLOAD_SEM_VALIDADE.descricao,
+          duration: 10_000,
+        });
+      }
+      window.open(res.data.url, "_blank", "noopener");
+    } catch {
+      /* O erro NÃO vai para a tela: quem tem o diagnóstico é o servidor, que já
+         registrou (`captureIssue`), e mensagem de exceção é vocabulário de dev
+         — o médico está com o paciente na frente. */
+      toast.error(FALHA_AO_BAIXAR_DOCUMENTO);
+    }
   }
 
   /*
@@ -145,10 +268,16 @@ export function DocumentsPanel({
         <ul className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
           {documents.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate text-xs text-text-2">{d.title}</span>
+              {/* 🔴 O MESMO rótulo do painel de assinatura, pela MESMA função:
+                  dois documentos do mesmo tipo e paciente têm `title` idêntico,
+                  e esta lista fica na mesma tela daquela. Consertar só um lado
+                  seria consertar a instância, não a classe. */}
+              <span className="min-w-0 truncate text-xs text-text-2">
+                {rotuloDeArtefato(d)}
+              </span>
               <button
                 type="button"
-                aria-label={`Baixar ${d.title}`}
+                aria-label={`Baixar ${rotuloDeArtefato(d)}`}
                 onClick={() => download(d.id)}
                 className="relative toque-44 inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-primary hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >

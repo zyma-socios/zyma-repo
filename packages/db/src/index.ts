@@ -6,7 +6,22 @@
  * a camada de auth (Better Auth) e tarefas de sistema.
  */
 export { prisma } from "./client";
-export { forTenant, withTenant, withFeedToken, withShareToken, type TenantPrismaClient } from "./tenant";
+export {
+  conferirHost,
+  hostDaUrl,
+  mensagemDoFusivel,
+  primeiroArgumentoPosicional,
+  valorDaFlag,
+  type VeredictoDoHost,
+} from "./fusivel-de-host";
+export {
+  forTenant,
+  withTenant,
+  withFeedToken,
+  withShareToken,
+  withVerificationProtocol,
+  type TenantPrismaClient,
+} from "./tenant";
 // Normalização da busca (D58): a chave gravada e o termo do usuário precisam
 // passar pela MESMA régua, e quem compara os dois é o `apps/admin`.
 export {
@@ -25,6 +40,39 @@ export {
  * painel admin não libera, de propósito. Módulo ESTREITO: só a resposta de
  * suporte. Ler o cabeçalho de `support-reply.ts` antes de mexer.
  */
+/*
+ * Purga das conversas do assistente (SPEC-ASSISTENTE-IA, D115) — B415.
+ *
+ * ⚠️ Exportado daqui porque o AGENDADOR mora em `apps/web`
+ * (`/api/worker/purge-assistant`), e não no script. O script
+ * (`scripts/purge-assistant-threads.mts`) continua sendo a saída manual e
+ * importa direto de `./purge-assistant`; a rota importa por aqui.
+ *
+ * ☠️ `executarPurga` recebe o CLIENTE por parâmetro, e isso não é gosto: a rota
+ * roda como `zyma_app`, que é NOBYPASSRLS, então ela precisa injetar um `tx` de
+ * `withTenant` por clínica. Chamar com o `prisma` base apagaria ZERO linhas sem
+ * erro nenhum.
+ */
+export {
+  ASSISTANT_RETENTION_DAYS,
+  assistantPurgeCutoff,
+  descreverPurga,
+  executarPurga,
+  type ClientePurga,
+  type ResumoDaPurga,
+} from "./purge-assistant";
+
+/*
+ * Mesma regra do `executarPurga` acima, e pela mesma razão: `SignatureSession`
+ * tem RLS e quem chama precisa injetar um `tx` de `withTenant`. Ver o docblock
+ * do arquivo — a origem dele é um achado de gate, não uma precaução genérica.
+ */
+export {
+  SESSAO_DE_ASSINATURA_RETENCAO_DIAS,
+  apagarSessoesDeAssinaturaVelhas,
+  sanitizarSessoesDeAssinatura,
+} from "./sanitizar-sessoes-de-assinatura";
+
 export {
   recordAdminSupportReply,
   entregarAvisoDeRespostaDoSuporte,
@@ -47,6 +95,29 @@ export { resolveTenantAdminEmails } from "./tenant-notice";
  * cabeçalho de `charge-registry-start.ts` antes de mexer.
  */
 export { chargeRegistryStart, _resetChargeRegistryStart } from "./charge-registry-start";
+
+/**
+ * A proposta de escrita do assistente (Sprint 5, D104) — o mecanismo que separa
+ * "a IA sugeriu" de "a IA fez". A tomada é condicional no UPDATE e os argumentos
+ * saem do banco, nunca do cliente. Ler o cabeçalho de `assistant-proposal.ts`
+ * antes de mexer.
+ */
+export {
+  ASSISTANT_PROPOSAL_TTL_MINUTES,
+  criarProposta,
+  estadoVisivel,
+  marcarExecutada,
+  marcarRejeitada,
+  rejeitarPropostaPendente,
+  lerProposta,
+  prazoDaProposta,
+  tomarPropostaPendente,
+  type DadosDaProposta,
+  type EstadoVisivelDaProposta,
+  type PropostaLida,
+  type PropostaTomada,
+  type TomadaDaProposta,
+} from "./assistant-proposal";
 export * from "./repositories/index";
 
 // Tipos e enums do Prisma reexportados para consumidores (web, worker).

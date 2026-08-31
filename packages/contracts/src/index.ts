@@ -37,6 +37,23 @@ export * from "./entitlements";
 export * from "./permissions";
 export * from "./team";
 export * from "./signature";
+/*
+ * A decisão da franquia de assinaturas (feature 5.1 do ICP) — vizinha do
+ * `signature` de propósito: as frases de recusa e a aritmética das duas
+ * camadas de teto moram juntas, e o `apps/web` só faz a fiação.
+ */
+export * from "./signature-quota";
+/*
+ * A tabela de preço da Certillion (feature 5.2) — vizinha da franquia acima:
+ * uma decide SE a assinatura sai, a outra estima QUANTO ela custa. A constante
+ * é única de propósito (caso alternativo da 5.2): proposta nova muda um arquivo.
+ */
+export * from "./certillion-preco";
+/*
+ * A copy do clique que não recebe resposta (B446) — vem DEPOIS de `signature`
+ * porque deriva duas frases de lá para dentro das uniões de tipo.
+ */
+export * from "./resposta-sem-confirmacao";
 export * from "./financeiro";
 /*
  * ⚠️ `company-ledger` NÃO é o vizinho de cima. `financeiro` é o caixa DA
@@ -52,6 +69,10 @@ export * from "./company-cost";
 /* O capital de giro (Sprint 13) — mesma família, e o único número da tela que
    não é medido: o saldo vem de alguém olhando o extrato. */
 export * from "./company-cash";
+/* O consumo de IA MEDIDO (SPEC-ASSISTENTE-IA, D110/D111) — o outro lado da
+   moeda do `company-cost` acima, que é o ESTIMADO. Os dois moram lado a lado e
+   NÃO se fundem: a diferença entre eles é que diz se a estimativa ainda serve. */
+export * from "./ai-usage";
 export * from "./legal";
 export * from "./contact";
 export * from "./support";

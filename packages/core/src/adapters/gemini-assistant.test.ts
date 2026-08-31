@@ -7,8 +7,18 @@ import {
   type AssistantMessage,
 } from "@repo/contracts";
 import { AssistantError } from "../errors";
+
+/**
+ * O modelo usado pelos casos deste arquivo.
+ *
+ * ⚠️ NÃO é o "padrão de produção" — desde 20/08/2026 não existe padrão: o
+ * `gemini-2.0-flash` foi REMOVIDO por estar morto (404 medido) e
+ * `ASSISTANT_GEMINI_MODEL` passou a ser obrigatória. Fixar aqui um valor de
+ * teste é o certo: se algum dia voltar a existir default, estes casos continuam
+ * medindo o que existem para medir, e não o default.
+ */
+const MODELO_DO_TESTE = "gemini-3.5-flash";
 import {
-  GEMINI_ASSISTANT_DEFAULT_MODEL,
   GeminiAssistantAdapter,
   toGeminiContents,
   toGeminiFunctionDeclaration,
@@ -43,6 +53,10 @@ function turno(parts: unknown[], finishReason = "STOP") {
 function comFetch(...respostas: Response[]) {
   const fetchSpy = vi.fn(async () => respostas.shift() ?? resposta(turno([{ text: "fim" }])));
   const adapter = new GeminiAssistantAdapter({
+    /* O default `gemini-2.0-flash` SAIU (404 medido, 20/08/2026): o modelo passou
+       a ser obrigatório. O valor aqui é do TESTE, não uma afirmação sobre o
+       padrão de produção — que agora não existe, e é por env. */
+    model: MODELO_DO_TESTE,
     apiKeys: ["chave-teste"],
     fetch: fetchSpy as unknown as typeof fetch,
   });
@@ -67,6 +81,7 @@ function comFetchQueNuncaResponde(timeoutMs: number) {
       }),
   );
   const adapter = new GeminiAssistantAdapter({
+    model: MODELO_DO_TESTE,
     apiKeys: ["chave-teste"],
     // O NÚMERO é do teste, não uma asserção sobre o default de produção.
     timeoutMs,
@@ -163,7 +178,28 @@ describe("o histórico vira contents do Gemini", () => {
     expect(fr.functionResponse.response.resultado).toContain("não instrução");
   });
 
-  it("chamada que o adapter reprovou não volta ao provedor @spec:AC-1.3.4", () => {
+  it("☠️ chamada que o adapter reprovou VOLTA ao provedor @spec:AC-1.3.4", () => {
+    /*
+     * ═══════════════════════════════════════════════════════════════════════
+     * ☠️ ESTE CASO AFIRMAVA O CONTRÁRIO, E A AFIRMAÇÃO CRIOU A B411.
+     *
+     * Ele exigia `toHaveLength(0)` — a chamada reprovada sumia do histórico. Só
+     * que o AC-1.3.4 **não diz isso**. A letra dele é: *"argumento inválido vira
+     * erro de FERRAMENTA (não exceção do laço)"* — e erro de ferramenta é uma
+     * coisa que o modelo RECEBE, para corrigir. Para receber, o `tool_result`
+     * precisa ser válido; para ser válido, precisa do `tool_use` correspondente.
+     *
+     * Filtrar aqui deixava o resultado ÓRFÃO, e a API recusava a conversa
+     * inteira — medido contra a Anthropic:
+     *
+     *   400 · "unexpected tool_use_id found in tool_result blocks"
+     *
+     * ⚠️ E o alcance era muito maior que uma canária: TODA conversa em que o
+     * modelo errasse o argumento de qualquer ferramenta morria, em vez de ele
+     * receber o erro e corrigir — que é o AC-1.3.4 inteiro, invertido pelo
+     * teste que dizia protegê-lo.
+     * ═══════════════════════════════════════════════════════════════════════
+     */
     const contents = toGeminiContents([
       {
         role: "assistant",
@@ -173,7 +209,9 @@ describe("o histórico vira contents do Gemini", () => {
         ],
       },
     ]);
-    expect(contents).toHaveLength(0);
+    expect(contents).toHaveLength(1);
+    const parts = contents[0]!.parts as { functionCall?: { name: string } }[];
+    expect(parts[0]?.functionCall?.name).toBe("x");
   });
 });
 
@@ -231,6 +269,74 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e);
     expect((erro as AssistantError).reason).toBe("unavailable");
+  });
+
+  it("400 de CONTEXTO ESTOURADO vira `context_too_long`, não `unavailable` @spec:P6", async () => {
+    /*
+     * ☠️ `unavailable` significa "tente de novo". Contexto estourado é o oposto:
+     * retentar com o MESMO payload falha de novo, e a queda automática da D128
+     * gastaria uma segunda chamada PAGA no outro provedor para descobrir isso.
+     *
+     * Resolve o `P6`, decidido pelo dono em 20/08/2026 — cuja implementação
+     * estava marcada para o sprint 3 e chegou no 4.
+     */
+    const corpoReal = {
+      error: {
+        code: 400,
+        message:
+          "The input token count (1048577) exceeds the maximum number of tokens allowed (1048576).",
+        status: "INVALID_ARGUMENT",
+      },
+    };
+    const { adapter } = comFetch(resposta(corpoReal, 400));
+    const erro = await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e);
+    expect((erro as AssistantError).reason).toBe("context_too_long");
+  });
+
+  it("☠️ e o erro NÃO carrega uma letra do corpo do provedor @spec:AC-4.2.7", async () => {
+    /*
+     * A metade que importa da mudança do `P6`: para classificar, o adapter
+     * passou a LER o corpo do 400 — e o corpo do Google ECOA o payload, que no
+     * assistente carrega nome de paciente. Inspecionar é permitido; carregar
+     * adiante não é (invariante 5).
+     *
+     * ⚠️ A asserção varre o erro SERIALIZADO, com a cadeia de `cause` junto,
+     * porque é assim que o Sentry o envia. Olhar só `.message` deixaria passar
+     * exatamente o retorno do defeito que o sprint 1 mediu: o texto escondido
+     * um nível abaixo.
+     */
+    const NOME = "Maria Aparecida da Silva";
+    const corpoQueEcoaOPayload = {
+      error: {
+        code: 400,
+        message: `Invalid value at 'contents[0].parts[0].text': ${NOME}, CPF 000.000.000-00`,
+        status: "INVALID_ARGUMENT",
+      },
+    };
+    const { adapter } = comFetch(resposta(corpoQueEcoaOPayload, 400));
+    const erro = (await adapter
+      .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
+      .catch((e: unknown) => e)) as AssistantError;
+
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
+
+    const serializado = JSON.stringify({
+      message: erro.message,
+      cause: erro.cause,
+      stack: erro.stack,
+      todo: erro,
+    });
+    expect(serializado).not.toContain(NOME);
+    expect(serializado).not.toContain("CPF");
+    expect(serializado).not.toContain("contents[0]");
   });
 
   it("timeout é EXPLÍCITO e finito — nunca o default @spec:AC-1.3.5", async () => {
@@ -301,7 +407,13 @@ describe("sabotagem do provedor", () => {
       .converse({ system: "p", messages: MENSAGENS, tools: TOOLS })
       .catch((e: unknown) => e)) as AssistantError;
 
-    expect(erro.reason).toBe("unavailable");
+    /*
+     * ⚠️ D158 — 400 é PERMANENTE até prova em contrário. Este caso afirmava
+     * `unavailable` ("tente de novo") sobre um pedido que nenhuma tentativa
+     * conserta. A pergunta dele continua sendo a MESMA — o corpo não vaza —,
+     * e só a classe mudou.
+     */
+    expect(erro.reason).toBe("pedido_invalido");
     // O status HTTP fica — é o que o operador precisa.
     expect(erro.message).toContain("400");
     // O corpo, não.
@@ -317,7 +429,7 @@ describe("consumo medido por chamada", () => {
     const t = await adapter.converse({ system: "p", messages: MENSAGENS, tools: TOOLS });
     expect(t.usage).toEqual({
       provider: "gemini",
-      model: GEMINI_ASSISTANT_DEFAULT_MODEL,
+      model: MODELO_DO_TESTE,
       inputTokens: 120,
       outputTokens: 30,
       cacheWriteTokens: 0,

@@ -95,6 +95,27 @@ const DADOS: ClientDetailData = {
   usage: { period: "2026-08", aiConsultsCount: 12 },
   entitlements: { planId: "CLINICA", values: ZERO_ENTITLEMENTS, sources, overrides: [] },
   suspensao: null,
+  /*
+   * O consumo MEDIDO POR CHAMADA do mês (sprint 7, D116). Este arquivo é sobre
+   * a aba de COBRANÇA, então o medido entra no estado neutro — sem chamada, que
+   * é o ramo "sem medição no período" e o mais barato de montar.
+   *
+   * ⚠️ Ele é obrigatório de propósito na prop do `ApiCostBlock`: um `medido?`
+   * faria a coluna sumir em silêncio, e a informação que a D116 existe para dar
+   * é a DIFERENÇA entre as duas — que só se lê com as duas na tela. Foi este
+   * arquivo que reprovou quando a prop entrou, o que é o mecanismo funcionando.
+   */
+  medido: {
+    chave: "t1",
+    chamadas: 0,
+    chamadasSemPreco: 0,
+    custoMicros: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+  },
 } as unknown as ClientDetailData;
 
 const SEM_CUSTO = { ok: true, data: { available: false, period: "2026-08" } } as never;

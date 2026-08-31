@@ -1,13 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Download, FileText, Lock, ShieldCheck } from "lucide-react";
-import { CANONICAL_FIELDS, SHARE_SCOPE_LABEL, type CanonicalFieldKey } from "@repo/contracts";
+import { Download, FileText, Lock, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  ACESSO_DO_PACIENTE_SEM_RESPOSTA,
+  CANONICAL_FIELDS,
+  SHARE_SCOPE_LABEL,
+  type CanonicalFieldKey,
+} from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@repo/ui/card";
 import { Input } from "@repo/ui/input";
 import { Label } from "@repo/ui/label";
 import { validateShareAccess, type SharedContent } from "@/lib/actions/share";
+import { chamarAction } from "@/lib/chamar-action";
 import { ZymaLogo } from "@/components/brand/zyma-logo";
 
 /**
@@ -20,12 +26,57 @@ export function ShareAccess({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState<SharedContent | null>(null);
 
+  /**
+   * 🔴 O ÚNICO CLIQUE DA **B446** CUJO LEITOR NÃO É O MÉDICO.
+   *
+   * Classe de LEITURA: `validateShareAccess` não cria nada além da linha de
+   * `ShareAccessLog` da própria tentativa (verdadeira — houve mesmo uma segunda
+   * tentativa), e converge: ou o segundo fator confere, ou a recusa é a mesma.
+   *
+   * ☠️ **A frase avisa que as tentativas são contadas, e isso é obrigatório
+   * aqui.** A action tem rate limit por `token+IP` (`lib/actions/share.ts:225`,
+   * `max: 8` em 15 min). Mandar "tente de novo" sem dizer isso empurra o paciente
+   * para o teto e o tranca fora do próprio prontuário por 15 minutos — o defeito
+   * OPOSTO ao que a família combate, e que só aparece nesta superfície.
+   *
+   * ⚠️ **O texto sai por DOIS canais de propósito, e é a única superfície da
+   * família em que isso se justifica.** O `toast` é a garantia uniforme do helper;
+   * o `<p role="alert">` desta tela é o canal que **fica**. Quem lê é um paciente
+   * num celular, possivelmente idoso: um toast que some em segundos não é canal
+   * para quem talvez precise reler antes de digitar de novo. O `role="alert"` já
+   * existia e já era como esta página fala.
+   *
+   * ⚠️ Sem gesto — classe de leitura não aceita —, e não haveria o que recarregar:
+   * a página não mostra estado nenhum antes da validação.
+   */
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    /*
+     * ☠️ A GUARDA QUE FALTAVA, E ELA NÃO É REDUNDANTE COM O `loading` DO BOTÃO.
+     *
+     * **Medido nesta grade**: o `Button` do DS neutraliza o `onClick` enquanto
+     * carrega (`onClick={carregando ? undefined : props.onClick}`) e usa
+     * `aria-disabled` em vez de `disabled` — de propósito, para não perder o foco
+     * (a razão está escrita no `packages/ui/src/button.tsx`). Só que este botão é
+     * `type="submit"`: o clique **submete o formulário** sem passar pelo
+     * `onClick`, e a trava anunciava sem barrar nada.
+     *
+     * O custo do segundo envio não é artefato clínico — `validateShareAccess` é
+     * idempotente —, é o TETO: são 8 tentativas por `token+IP` em 15 minutos, e
+     * um toque duplo do paciente queimava duas de uma vez.
+     */
+    if (pending) return;
     setPending(true);
     setError(null);
-    const res = await validateShareAccess({ token, secondFactor: factor });
+    const res = await chamarAction(
+      () => validateShareAccess({ token, secondFactor: factor }),
+      { semResposta: ACESSO_DO_PACIENTE_SEM_RESPOSTA, rotulo: "share-validar-acesso" },
+    );
     setPending(false);
+    if (!res) {
+      setError(ACESSO_DO_PACIENTE_SEM_RESPOSTA);
+      return;
+    }
     if (!res.ok || !res.data) {
       setError(res.ok ? "Falha ao validar." : res.error);
       return;
@@ -108,10 +159,46 @@ export function ShareAccess({ token }: { token: string }) {
                     href={d.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+                    /* ⚠️ `flex-wrap` + `basis-40` MEDIDOS no gate
+                       `conserta-design-ruim` do delta 32d05f7..ea45416
+                       (bancada a 375/320px). É o MESMO padrão que
+                       `documents-list.tsx` já usa na lista do médico — e que
+                       esta lista não tinha herdado.
+
+                       Sem eles, a pílula `shrink-0` comia 116px do título:
+                       215px → 99px a 375px, e 44px a 320px. Medido: duas
+                       "Pedido de exame — ..." diferentes viravam AMBAS
+                       "Pedi…" — o paciente não conseguia dizer qual PDF
+                       estava baixando.
+
+                       Com o wrap, a pílula desce inteira e o título volta a
+                       241px (375px) e 186px (320px) — as duas voltam a se
+                       distinguir. ⚠️ `basis-40` é o que faz a quebra
+                       acontecer: `flex-1` sozinho é `flex:1 1 0%`, e com
+                       base 0 a linha "cabe" sempre e o título é espremido em
+                       vez de a pílula descer. No DESKTOP nada muda — o
+                       `max-w-lg` (512px) comporta os dois na mesma linha e a
+                       fileira segue com 44px (medido). */
+                    className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-md border border-border px-3 py-2.5 text-sm font-semibold text-text transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
                   >
                     <FileText aria-hidden className="size-4 shrink-0 text-primary" strokeWidth={1.5} />
-                    <span className="min-w-0 flex-1 truncate">{d.title}</span>
+                    <span className="min-w-0 flex-1 basis-40 truncate">{d.title}</span>
+                    {/*
+                      🔴 Quem lê esta página é o PACIENTE — a pessoa com menos
+                      condição de saber que aquele PDF é de teste, e a que
+                      levaria o papel à farmácia. A tarja existe DENTRO do
+                      arquivo; quem olha a lista de links não vê nada.
+                    */}
+                    {d.semValidade && (
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-warning/40 bg-surface-warning px-2 py-0.5 text-xs font-medium text-text">
+                        <TriangleAlert
+                          aria-hidden
+                          className="size-3 text-warning-strong"
+                          strokeWidth={2}
+                        />
+                        Sem validade
+                      </span>
+                    )}
                     <Download aria-hidden className="size-4 shrink-0" strokeWidth={1.5} />
                   </a>
                 </li>

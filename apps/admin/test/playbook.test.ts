@@ -145,7 +145,21 @@ describe("as afirmações que alcançam um módulo importável", () => {
     const { HANDLED_EVENTS } = await import("@repo/core/adapters");
 
     expect(HANDLED_EVENTS.has("charge.refunded")).toBe(true);
-  });
+    /*
+     * ⚠️ TETO EXPLÍCITO DE 30s — **B418**, e ele não afrouxa nada do que este caso
+     * afirma.
+     *
+     * O `await import("@repo/core/adapters")` atravessa a fronteira de pacote e
+     * custa SEGUNDOS quando há contenção: medido em **5.017 · 5.381 · 6.674 ·
+     * 9.382 ms** contra o teto padrão de 5.000ms do vitest. Sem teto próprio, o
+     * caso reprova por TEMPO — e um vermelho aqui manda a próxima pessoa procurar
+     * regressão no `HANDLED_EVENTS`, que está intacto.
+     *
+     * ⛔ ISTO NÃO É O CONSERTO DA B418, é a contenção. O defeito de verdade é a
+     * importação dinâmica de pacote vizinho custar isso; enquanto ela existir, o
+     * teto evita um falso vermelho diário.
+     */
+  }, 30_000);
 
   /**
    * ⚠️ O sintoma `cobranca-duplicada` manda decidir pela FRASE da tela, e cita

@@ -252,6 +252,45 @@ export async function POST(req: NextRequest) {
   const { tenantId, sessionId, draftId, audioKey, mode } = parsed.data;
 
   /*
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ☠️ A CONSTRUÇÃO VEM ANTES DO DÉBITO — E É ELA QUE VALIDA A CONFIGURAÇÃO (B394)
+   *
+   * Esta linha morava lá embaixo, depois de `consumeAiConsult` e de
+   * `acquireScribeLease`, e **fora do `try`**. Ordem medida no gate:
+   * débito **271** → lease **389** → construção **415** → `try` **418**.
+   *
+   * Quando o default do Gemini foi removido de propósito (para falhar alto sem
+   * `GEMINI_MODEL`), isso criou um `throw` na CONSTRUÇÃO. Consequência de um erro
+   * de configuração NOSSO: **a franquia do cliente já debitada**, o lease preso
+   * por ~360s, o áudio não descartado e o rascunho sem ir para FALHOU.
+   *
+   * ✅ O que NÃO acontecia, e foi medido (`chamouRede=false`): nenhuma chamada
+   * paga a provedor. `buildScribeService` constrói ASR e LLM juntos e **nenhum
+   * dos dois construtores faz I/O** — é exatamente isso que torna seguro subir a
+   * construção para cá. Ela não custa nada e passa a ser a validação de config
+   * mais cedo do fluxo.
+   *
+   * ⚠️ **POR QUE SUBIR E NÃO SÓ ENVOLVER NUM `try`**: envolver trataria o erro
+   * com elegância, mas a cota do cliente já teria sido consumida — e não há
+   * caminho de estorno (`consumeAiConsult` é idempotente por `draftId`, não
+   * reversível). O dano da B394 não é o `throw` solto, é o cliente pagar por um
+   * erro nosso. Subindo, nada foi gasto quando o erro acontece.
+   *
+   * ⛔ E NÃO memoize `buildScribeService` para "economizar" agora que ela subiu:
+   * o contexto de consumo fica preso à INSTÂNCIA, e um adapter cacheado carimba
+   * TODAS as linhas de `AiCallUsage` com o `refId` do primeiro job do processo —
+   * sem quebrar nada e sem avisar ninguém. Ver o alerta em `buildLLM`.
+   *
+   * O `draftId` desce junto (feature 2.3): é ele que vira `AiCallUsage.refId` e
+   * casa a linha de CUSTO com a linha de FRANQUIA (`AiUsageEvent`) do mesmo
+   * rascunho. Sem ele o gasto existiria como total do mês e ninguém saberia de
+   * qual consulta veio.
+   * ═══════════════════════════════════════════════════════════════════════════
+   */
+  const service = buildScribeService(tenantId, draftId);
+  const storage = buildStorage();
+
+  /*
    * ⚠️ O PONTO DE CONSUMO (Épico 21, Bloco 1.1).
    *
    * Até aqui este worker validava só o HMAC do QStash: nem franquia, nem
@@ -405,9 +444,6 @@ export async function POST(req: NextRequest) {
     // que é o que se quer — o trabalho NÃO foi feito por ninguém ainda.
     return NextResponse.json({ ok: false, reason: "in_progress" }, { status: 409 });
   }
-
-  const service = buildScribeService(tenantId);
-  const storage = buildStorage();
 
   try {
     // mode (B27): DITADO usa o prompt de ditado; ausente = AMBIENTE (diálogo).

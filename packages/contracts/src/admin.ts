@@ -87,8 +87,33 @@ const CONTROLE_OU_SURROGATE_SOLTO =
  * é agregado de `member`. Ordenar por elas obrigaria a carregar a base inteira
  * em memória a cada página — a mesma dívida que a paginação com filtro já tem,
  * e que o sprint 3 vai pagar. Uma dívida não se amplia para caber num critério.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ E ENTÃO ENTROU UMA TERCEIRA (`ia`, sprint 7 da SPEC-ASSISTENTE-IA) — que é
+ * EXATAMENTE o que o parágrafo acima diz para não fazer. Fica registrado por
+ * inteiro, porque a próxima pessoa vai ler os dois e precisa saber o que mudou.
+ *
+ * `ia` ordena pelo consumo de mensagens do assistente no mês, que mora em
+ * `UsageCounter` — outra tabela sem relação Prisma com `organization`. Então sim:
+ * este eixo carrega os IDs da base filtrada e ordena em memória.
+ *
+ * O que torna a exceção defensável, e é medição e não opinião:
+ *   · o que se carrega é UMA COLUNA DE ID por organização, não a linha da lista
+ *     inteira — a diferença de ordem de grandeza que o sprint 7 do admin já
+ *     tinha pago no ramo do filtro de status;
+ *   · a base tem 27 clínicas (07/08/2026) e o produto é vendido para clínicas,
+ *     não para consumidor final. O plano dimensionado na D153 fala em 50;
+ *   · o critério que a exige (`AC-7.3.2`) é o que torna a coluna acionável —
+ *     ordenar por consumo é a única forma de achar quem puxa a franquia numa
+ *     lista de 50 linhas.
+ *
+ * ⛔ GATILHO DE REABERTURA, escrito para não depender de alguém lembrar: passando
+ * de ~2.000 clínicas, este eixo sai daqui ou ganha coluna materializada. Ele NÃO
+ * é precedente para um quarto eixo em memória — o caminho para o próximo é dar a
+ * `Subscription` e a `UsageCounter` relação Prisma de verdade, que é a dívida que
+ * as duas notas acima descrevem.
  */
-export const ClientSortBySchema = z.enum(["name", "createdAt"]);
+export const ClientSortBySchema = z.enum(["name", "createdAt", "ia"]);
 export type ClientSortBy = z.infer<typeof ClientSortBySchema>;
 
 export const SortDirectionSchema = z.enum(["asc", "desc"]);

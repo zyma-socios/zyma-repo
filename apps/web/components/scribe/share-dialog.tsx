@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Link2, ShieldCheck, Trash2 } from "lucide-react";
+import { Check, Copy, Link2, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ACAO_SEM_CONFIRMACAO,
+  ALTERACAO_SEM_CONFIRMACAO,
   SHARE_SCOPE_LABEL,
   type SecondFactorType,
   type ShareScope,
@@ -29,6 +31,7 @@ import {
   SelectValue,
 } from "@repo/ui/select";
 import { createShareLink, revokeShareLink } from "@/lib/actions/share";
+import { chamarAction } from "@/lib/chamar-action";
 
 export interface ExistingShareLink {
   id: string;
@@ -56,29 +59,90 @@ export function ShareDialog({
   const [days, setDays] = useState("7");
   const [factor, setFactor] = useState<SecondFactorType>("CODIGO");
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<{ url: string; code: string | null } | null>(null);
+  const [result, setResult] = useState<{
+    url: string;
+    code: string | null;
+    semValidade: boolean;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
 
+  /**
+   * ☠️ O CLIQUE MAIS CARO DESTES TRÊS ARQUIVOS — classe de ESCRITA, sem
+   * atenuante nenhum.
+   *
+   * **Medido no código da action**: `createShareLink` faz
+   * `patientShareLink.create` **incondicional** — não há dedupe por paciente, por
+   * escopo nem por `entryId`, e não há teto por clínica ou por janela. Cada
+   * chamada gera um `token` de 128 bits novo, um código de 6 dígitos novo e um
+   * `AuditLog` novo. Repetir cria uma **segunda porta viva para dado clínico do
+   * paciente**, com um código que o médico nunca chegou a ver — porque a tela que
+   * o mostraria é justamente a que não apareceu.
+   *
+   * ⚠️ **Por que a frase GENÉRICA de escrita serve, e não uma sob medida.** A
+   * régua deste repositório é que emissão e assinatura ganham frase própria
+   * porque o duplicado é irreversível; aqui ele **é reversível** — a lista de
+   * links ativos fica neste mesmo cartão, com um botão de revogar em cada linha.
+   * A única informação acionável é *olhe a lista antes de gerar outro*, e é
+   * exatamente o que a `ALTERACAO_SEM_CONFIRMACAO` já diz. Uma quinta redação da
+   * mesma instrução é como o achado A14 nasceu.
+   *
+   * 🔴 **O gesto FECHA o diálogo antes de recarregar, e sem isso a frase seria
+   * conselho vazio.** "Confira nesta tela" aponta para a lista de links ativos —
+   * que fica no cartão, ATRÁS do diálogo modal. Mandar conferir o que está coberto
+   * por um overlay é a armadilha que a `CONEXAO_SEM_RESPOSTA` descreve. Fechar
+   * custa três `Select` com valor padrão; não fechar custa a instrução inteira.
+   */
   async function create() {
     setPending(true);
-    const res = await createShareLink({
-      patientId,
-      entryId: entryId ?? undefined,
-      scope,
-      expiresInDays: Number(days),
-      secondFactorType: factor,
-    });
+    const res = await chamarAction(
+      () =>
+        createShareLink({
+          patientId,
+          entryId: entryId ?? undefined,
+          scope,
+          expiresInDays: Number(days),
+          secondFactorType: factor,
+        }),
+      {
+        semResposta: ALTERACAO_SEM_CONFIRMACAO,
+        rotulo: "share-criar-link",
+        executarGesto: () => {
+          setOpen(false);
+          router.refresh();
+        },
+      },
+    );
     setPending(false);
+    if (!res) return;
     if (!res.ok || !res.data) {
       toast.error(res.ok ? "Falha ao gerar link." : res.error);
       return;
     }
-    setResult({ url: res.data.url, code: res.data.code });
+    setResult({
+      url: res.data.url,
+      code: res.data.code,
+      semValidade: res.data.temDocumentoSemValidade,
+    });
     router.refresh();
   }
 
+  /**
+   * Classe de LEITURA, e o dado é o `where` do `updateMany`.
+   *
+   * `revokeShareLink` filtra por `revokedAt: null`; na segunda vez `count === 0` e
+   * a action recusa com *"Link não encontrado ou já revogado."* — frase de gente,
+   * que este call-site joga na tela. Repetir não revoga duas vezes, não escreve
+   * segundo `AuditLog` (ele vem depois da checagem do `count`) e converge.
+   *
+   * ⚠️ Sem trava, e é o estado de antes: este botão nunca teve uma. Como repetir
+   * converge, a assimetria que fez o modo manual ganhar trava não existe aqui.
+   */
   async function revoke(id: string) {
-    const res = await revokeShareLink(id);
+    const res = await chamarAction(() => revokeShareLink(id), {
+      semResposta: ACAO_SEM_CONFIRMACAO,
+      rotulo: "share-revogar-link",
+    });
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;
@@ -143,8 +207,50 @@ export function ShareDialog({
 
           {result ? (
             <div className="flex flex-col gap-3">
+              {result.semValidade && (
+                /*
+                 * 🔴 O share serve o PDF ASSINADO, e este foi assinado em modo
+                 * de teste. Sem este aviso, o médico manda ao paciente um
+                 * papel com tarja de teste e descobre pela farmácia.
+                 *
+                 * `alert` e não `status`: é consequência direta da ação que
+                 * ele acabou de tomar, e ele precisa ver antes de copiar o
+                 * link. Aviso, não bloqueio — compartilhar documento de teste
+                 * é legítimo enquanto o produto está em teste; fazê-lo sem
+                 * saber é que não é.
+                 */
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-warning/40 bg-surface-warning p-3 text-xs text-text"
+                >
+                  <TriangleAlert
+                    aria-hidden
+                    className="mt-0.5 size-4 shrink-0 text-warning-strong"
+                    strokeWidth={2}
+                  />
+                  <span>
+                    <strong className="font-semibold">
+                      Há documento assinado em modo de teste neste link.
+                    </strong>{" "}
+                    O paciente vai baixar um arquivo sem validade jurídica — não
+                    serve na farmácia nem para comprovação.
+                  </span>
+                </div>
+              )}
               <div className="flex gap-2">
-                <Input readOnly value={result.url} className="text-xs" onFocus={(e) => e.currentTarget.select()} />
+                {/* ⚠️ `aria-label` e não um `<Label>` visível: o campo é
+                    readonly e o título do diálogo já diz o que é. Sem ele o
+                    leitor de tela anuncia "edição em branco" — violação
+                    `label` (impacto crítico) medida pelo axe 4.12.1 em Chrome
+                    real. Defeito PRÉ-EXISTENTE (idêntico em 32d05f7); entrou
+                    no escopo porque o delta trouxe este bloco. */}
+                <Input
+                  readOnly
+                  aria-label="Link de acesso do paciente"
+                  value={result.url}
+                  className="text-xs"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
                 <Button
                   type="button"
                   variant="secondary"

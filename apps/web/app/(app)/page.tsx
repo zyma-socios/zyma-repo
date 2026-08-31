@@ -34,6 +34,7 @@ import { AgendaToday, type TodayAppointment } from "@/components/dashboard/agend
 import { NewEncounterButton } from "@/components/scribe/new-encounter-button";
 import { AnimatedWords } from "@/components/dashboard/animated-text";
 import { MetricCard } from "@/components/dashboard/metric-card";
+import { AskAboutButton } from "@/components/assistant/ask-about-button";
 import { cashboxDisplay, noShowDisplay } from "@/lib/dashboard-kpi";
 import { brl } from "@/components/financeiro/types";
 import { PageBackdrop } from "@/components/dashboard/page-backdrop";
@@ -323,8 +324,35 @@ export default async function InicioPage() {
 
       {/* 6 — Métricas: carrossel com snap no mobile, grid no desktop */}
       <Reveal index={5}>
-        <section aria-label="Métricas da clínica">
-          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-6">
+        <section aria-labelledby="metricas-titulo">
+          {/*
+            ⚠️ ESTE CABEÇALHO É NOVO NO SPRINT 6, e a razão de ele existir vale
+            registrar. A superfície `dashboard.kpis` é sobre a FAIXA INTEIRA,
+            não sobre um dos oito cartões: pendurar o botão num deles seria
+            escolher um a esmo, e o primeiro (Caixa de hoje) é um `<Link>` —
+            botão dentro de link é aninhamento interativo inválido.
+
+            A faixa não tinha cabeçalho nenhum, só um `aria-label` na `section`.
+            Ganhou o mesmo par (h2 + ação à direita) que a seção "Rascunhos para
+            revisar" já usa uma tela acima, e de quebra a estrutura de títulos
+            do documento melhora: seção com nome acessível e sem heading é mais
+            fraca para quem navega por cabeçalhos.
+
+            ⚠️ Isto ACRESCENTA UMA LINHA À PÁGINA, não ao cartão. O `AC-6.1.5`
+            mede o cartão, e a faixa continua com a mesma altura. Medido a
+            375px no gate, não estimado.
+          */}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 id="metricas-titulo" className="text-h2">
+              Números da clínica
+            </h2>
+            <AskAboutButton
+              superficie="dashboard.kpis"
+              pergunta="O que estes números dizem sobre a clínica agora?"
+              rotulo="Pedir ajuda com os números da clínica"
+            />
+          </div>
+          <div className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2">
             {/* Caixa de hoje — só para quem tem `financeiro:read_all` (o gate
                 está na query acima; `cashboxHidden` é true quando o papel não
                 pode ver o agregado). Card clicável leva à tela de financeiro: a
@@ -333,7 +361,7 @@ export default async function InicioPage() {
               <Link
                 href="/financeiro"
                 aria-label={`Caixa de hoje: ${cashboxValue}. Abrir financeiro.`}
-                className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring sm:min-w-0"
+                className="min-w-44 snap-start rounded-lg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
               >
                 <MetricCard
                   className="h-full"
@@ -344,44 +372,44 @@ export default async function InicioPage() {
               </Link>
             )}
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Faltas hoje"
               // `null` (query falhou) → "—"; `0` é contagem válida e aparece.
               value={noShowDisplay(noShowToday)}
               icon={<UserRoundX strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Rascunhos p/ revisar"
               value={draftsReady.length}
               icon={<FileClock strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Documentadas na semana"
               value={documentedThisWeek}
               icon={<FileCheck2 strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Pacientes"
               value={patientsTotal}
               icon={<Users strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Consultas na semana"
               value={appointmentsThisWeek}
               icon={<CalendarRange strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Consultas agendadas"
               value={futureReturns}
               icon={<CalendarClock strokeWidth={1.5} />}
             />
             <MetricCard
-              className="min-w-44 snap-start sm:min-w-0"
+              className="min-w-44 snap-start"
               label="Prontuários assinados"
               value={entriesTotal}
               icon={<PenLine strokeWidth={1.5} />}

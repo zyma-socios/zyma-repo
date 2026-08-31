@@ -101,10 +101,12 @@ senha na que ele te dá.
 | Env | Nota |
 |---|---|
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | login com Google; sem elas o botão dá erro amigável |
-| `SIGNATURE_ADAPTER=mock` | ICP; `bry` + `BRY_CLIENT_ID/SECRET/BRY_ENV` quando a BRy entrar |
+| `SIGNATURE_ADAPTER=mock` | ICP-Brasil. O outro valor é `certillion`, e ele exige `CERTILLION_CLIENT_ID` + `CERTILLION_CLIENT_SECRET` (segredos, nunca no repo) e `CERTILLION_ENV=test\|production`. Opcionais: `CERTILLION_BASE_URL`, `CERTILLION_SIGNER_BASE_URL`, `SIGNATURE_MONTHLY_HARD_CAP` (default 200). ⚠️ **O `SIGNATURE_MONTHLY_HARD_CAP` deixou de ser declaração e virou freio real no sprint 5 (30/08/2026)**: é **disjuntor, não regra de negócio** — o limite mensal é da **credencial**, então dois tenants pequenos somados estouram, cada um dentro do próprio teto. ☠️ Mesma armadilha do `ASSISTANT_MONTHLY_BUDGET_CENTS`: o consumo **não** é somado direto de `SignatureAttempt` (RLS por tenant + runtime NOBYPASSRLS devolveriam **zero sem erro**, gate sempre aberto) — quem responde é a view **`signature_monthly_consumption`** (migration `20260830150000`). ⛔ E o teto **por plano** (`max_signatures_per_month`, seed SOLO 200 · CLINICA 700 · PRO 1.500) é *fail-closed*: **ausente, `podeAssinar` LANÇA e toda assinatura falha** — de propósito, porque teto que some não pode virar "ilimitado". ⛔ As `BRY_*` **não existem mais** — o adapter saiu do código em 24/08/2026 (D50). 🔴 `CERTILLION_ENV=test` **não é sandbox**: não existe sandbox nesta API, o endpoint é o mesmo e a assinatura é ICP real e cobrada; a flag só liga o aviso de limites no boot (regra R1). ⛔ Produção sem `SIGNATURE_ADAPTER` explícito **lança no boot** — cair no mock lá emitiria receita com tarja de teste. |
 | `NEXT_PUBLIC_TERMS_DRAFT=1` | mantém o banner "versão preliminar" até o Dudu aprovar |
 | `NEXT_PUBLIC_SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`, `LOG_LEVEL` | observabilidade (só `SENTRY_AUTH_TOKEN` é segredo) |
 | `GEMINI_API_KEYS` | só se `LLM_ADAPTER=gemini` — **e também** o assistente conversacional (abaixo), que é outro port |
+| `GEMINI_MODEL` | ⛔ **OBRIGATÓRIA quando `LLM_ADAPTER=gemini` — não há padrão em código, e sem ela o `GeminiLLMAdapter` LANÇA na construção** (20/08/2026). É deliberado: o padrão apodreceu **duas vezes** e o sintoma era 404 no meio da consulta, depois de o ASR já ter sido pago. **Setar na Vercel ANTES do deploy.** Valor em uso: `gemini-3.5-flash-lite` (medido mais barato — 185 tokens totais contra 796 do `gemini-3.5-flash`, que gasta 624 em raciocínio para a mesma saída). ⚠️ Descobrir candidatos é `GET https://generativelanguage.googleapis.com/v1beta/models?key=…`; **confirmar é uma chamada real** — aparecer no `ListModels` NÃO prova que o modelo aceita `generateContent` (medido: `gemini-2.5-flash` e `gemini-2.5-flash-lite` aparecem e dão 404). Aposentados hoje: `gemini-2.0-flash`, `gemini-2.5-flash`, `gemini-2.5-flash-lite`. ⚠️ **QUANDO exatamente ela lança, corrigido em 20/08/2026 (B394)**: `buildLLM` roda **POR JOB**, dentro do request do worker — não "no arranque", como o docblock do adapter chegou a prometer. A falha aparece no **primeiro job depois do deploy**. ✅ E ela **não custa cota do cliente**: o worker do scribe constrói o serviço **antes** de `consumeAiConsult` e do lease, justamente para que erro de configuração NOSSO não debite franquia ALHEIA. ⛔ Quem mudar essa ordem reabre a B394. |
+| `ANTHROPIC_MODEL` | **opcional**, só quando `LLM_ADAPTER=anthropic`. Escolhe o modelo do `AnthropicLLMAdapter` (`packages/core/src/adapters/anthropic-llm.ts:116`). ✅ **Sem ela o padrão é `claude-haiku-4-5`** — o padrão foi **TROCADO** (não removido) em 20/08/2026 por decisão do dono, saindo de `claude-opus-4-8`, que era o tier MAIS CARO: **11,7× o `gemini-3.5-flash-lite`** na mesma consulta medida (R$ 0,02328 contra R$ 0,00199, PTAX 5,1862). As três razões da troca: 3× mais barato que o Sonnet, **único com preço já cadastrado em `AiModelPrice`** (sem preço, `costMicros` nasce 0 e a medição fica cega justamente no fallback), e o Sonnet tem preço promocional que vence em **31/08/2026**. ⚠️ **NÃO é simétrica à `GEMINI_MODEL`, e a assimetria é DELIBERADA**: lá o adapter é o PRIMÁRIO e falhar alto é certo; aqui ele é o **fallback da D128**, e fallback que lança por env faltando não existe justamente no dia em que o primário cai. Quem uniformizar os dois quebra um dos dois casos. Acrescentada em 20/08/2026 (**B391**), e **declarada no `globalEnv` do `turbo.json`** desde a **B397** — env fora de lá não entra na chave de cache do turbo. |
 
 **Assistente conversacional (`AssistantPort` — SPEC-ASSISTENTE-IA):**
 
@@ -117,17 +119,43 @@ roda; em produção, faltar provedor utilizável é **fail-closed**, não stub.
 |---|---|
 | `ASSISTANT_DISABLED` | `1` desliga o assistente inteiro (D113). **Precedência sobre todas as outras** — com ela ligada o adapter não é nem instanciado. |
 | `ASSISTANT_ADAPTER` | `gemini` \| `anthropic` \| `stub`. Define a **CABEÇA da fila**, não a fila (D128) — provedor não utilizável nunca entra na ordem. Vazio: `gemini` primeiro (chave gratuita, D114). Valor **desconhecido é tratado como ausente**, com aviso no log. 🔴 Nenhum valor produz `deepseek` (D129) — o adapter existe no repo, e a trava é de teste. |
-| `ASSISTANT_ANTHROPIC_MODEL` / `ASSISTANT_GEMINI_MODEL` | override de modelo. Sem eles: `claude-haiku-4-5` e `gemini-2.0-flash`. |
+| `ASSISTANT_ANTHROPIC_MODEL` | override de modelo do lado Anthropic. Sem ela: `claude-haiku-4-5`. O padrão FICA porque a Anthropic é o **fallback** da D128, e fallback que lança por env faltando não existe justamente no dia em que o primário cai (B391). |
+| `ASSISTANT_GEMINI_MODEL` | 🔴 **OBRIGATÓRIA para usar o Gemini no assistente — não há mais padrão** (mudou em 20/08/2026, B389). O padrão era `gemini-2.0-flash` e ele estava **MORTO**: 404 no `generateContent`, medido por chamada real. Ele foi **REMOVIDO e NÃO substituído** — escolher modelo é escolher custo (a B391 mediu 11,7× entre tiers), e a escolha é do dono, por env, **nunca alias móvel**. ⚠️ **A ausência dela não quebra o produto, e isso é desenho**: sem a env o Gemini deixa de ser `usable` e **nem entra na ordem** (D128, `assistantEnvFlags`), então a fila cai para o próximo provedor e a recusa continua sendo estado de PRODUTO — `buildAssistant` promete que nada ali lança. O construtor também recusa, como defesa em profundidade para quem instanciar o adapter direto. |
+
+| `ASSISTANT_MONTHLY_BUDGET_CENTS` | Teto de gasto da EMPRESA com IA no mês, em centavos (D113). Ausente = sem teto. É o **segundo gate** da porta do assistente, logo depois do kill-switch. ⚠️ **Valor inválido é tratado como AUSENTE, não como zero** — zero significaria "teto zerado" e desligaria o assistente para todo mundo por causa de um erro de digitação, que é a falha mais cara possível aqui. ⚠️ Lida a CADA chamada e não uma vez no módulo: em serverless uma constante de topo congelaria o valor da primeira invocação da instância, e mudar a env exigiria deploy — o oposto de um freio de emergência. ☠️ O gasto NÃO é somado direto de `AiCallUsage`: ele tem RLS por tenant e o runtime é NOBYPASSRLS, então a soma voltaria **zero sem erro** e o gate ficaria sempre aberto. Quem responde é a view `ai_monthly_spend` (**D133**), com cache de 60s. |
+| `ASSISTANT_FAB` | 🔴 **Interruptor de ROLLOUT da interface do assistente** (D122). `1` mostra o FAB; ausente ou qualquer outro valor esconde. ⚠️ **Ela NÃO vence o `ASSISTANT_DISABLED`** — com o kill-switch ligado o FAB some mesmo com `ASSISTANT_FAB=1`, e há teste para os dois sentidos (`assistant-exposicao-e-geometria.test.ts`). Quem lê é `apps/web/lib/assistant/exposicao.ts` (`deveMostrarAssistente`), consumido pelo `app/(app)/layout.tsx`. ⚠️ **Até o sprint 4 esta linha dizia que a env "ainda não tem consumidor"** e que só escondia uma maquete. Ganhou consumidor de verdade em 22/08/2026, quando a feature 4.3 entrou — o texto antigo ficou falso e é o tipo de defasagem que faz alguém ligar a env achando que não faz nada. |
+| `CRON_SECRET` | 🔴 **Segredo do Vercel Cron da purga das conversas** (B415). A Vercel manda `Authorization: Bearer <valor>` ao chamar `/api/worker/purge-assistant`. ☠️ **A rota FALHA FECHADA**: sem esta env em produção ela responde **401 e não purga nada** — um endpoint que APAGA não pode ficar aberto porque alguém esqueceu de setar uma variável. ⚠️ **Consequência de esquecer**: nada quebra e nada avisa; a conversa simplesmente passa dos 30 dias que a tela promete. Confira com `curl -H "Authorization: Bearer $CRON_SECRET" "$URL/api/worker/purge-assistant?ensaio=1"` — o `ensaio` conta sem apagar. |
 
 ⚠️ As chaves são as MESMAS de cima (`ANTHROPIC_API_KEY`, `GEMINI_API_KEYS`) —
 o assistente não tem chave própria. Consequência prática: revogar a chave do
 Gemini mexe no scribe **e** no assistente.
 
-⚠️ `ASSISTANT_FAB` (exposição gradual da interface) e
-`ASSISTANT_MONTHLY_BUDGET_CENTS` (teto de gasto da empresa) ainda **não têm
-consumidor**: a primeira só esconde a maquete do botão hoje e vira interruptor
-de rollout no sprint 4 (D122); o segundo depende do `AiCallUsage`, que nasce no
-sprint 2. Entram nesta tabela quando forem lidos de verdade.
+### A ordem de precedência entre as quatro (AC-8.2.4)
+
+⚠️ **Cada linha acima declarava a sua própria precedência, e nenhuma declarava a
+ORDEM.** Quem precisasse saber "o teto esconde o botão?" tinha de ler quatro
+células e deduzir. A ordem abaixo foi **exercitada** contra o código em
+23/08/2026, não deduzida da leitura — o arquivo que a executa é
+`apps/web/test/assistant-precedencia-das-envs.test.ts`.
+
+| # | Env | Onde decide | O que vence |
+|---|---|---|---|
+| 1 | `ASSISTANT_DISABLED` | rota (gate 1) **e** `deveMostrarAssistente` | **tudo.** O botão some e a rota devolve 503 `disabled` — nem o banco é consultado |
+| 2 | `ASSISTANT_MONTHLY_BUDGET_CENTS` | rota (gate 2) | tudo abaixo. 503 `budget_exceeded` |
+| 3 | `ASSISTANT_FAB` | só `deveMostrarAssistente` | nada na rota |
+| 4 | `ASSISTANT_ADAPTER` | rota (gate 6) | nada — só é consultada depois de tudo autorizado |
+
+☠️ **A ASSIMETRIA ENTRE 1 E 2 É DELIBERADA, e é a linha mais fácil de "consertar"
+por engano.** O kill-switch esconde o botão; o teto **não**. Com o teto cruzado o
+FAB continua na tela e a pessoa recebe o estado de produto — *"o assistente volta
+no dia 1º"* (D113). Esconder o botão aqui trocaria um limite explicado por um
+sumiço inexplicado, que é exatamente o que a D113 proíbe ao dizer que teto
+atingido é **estado**, nunca silêncio.
+
+⛔ **A `ASSISTANT_FAB` NÃO É FRONTEIRA DE SEGURANÇA.** A rota não a consulta: uma
+clínica sem o FAB que chame `/api/assistant/stream` direto é atendida
+normalmente. Ela é ROLLOUT de interface (D122). Quem precisar barrar de verdade
+usa a `ASSISTANT_DISABLED` (todo mundo) ou a franquia por clínica (D112).
 
 ---
 

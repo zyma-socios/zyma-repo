@@ -172,6 +172,11 @@ export type AdminAuditAction =
   | "tenant.suspended"
   | "tenant.suspension_partial"
   | "tenant.suspension_notice"
+  // A varredura da B83, e ela é literal PRÓPRIA pelo mesmo motivo que a de
+  // cupons: reconciliação lê a conta INTEIRA do Stripe — cross-tenant, sem alvo
+  // — e misturá-la com `tenant.suspended` faria a trilha de uma clínica
+  // específica ganhar linhas de uma varredura que não era sobre ela.
+  | "tenant.suspension_reconciliation_viewed"
   | "tenant.reactivated"
   // Financeiro DA ZYMA (Sprint 9, D68). Dado da EMPRESA — nenhuma destas leva
   // `targetTenantId`, e a ausência é informação: se um dia aparecer uma linha
@@ -207,7 +212,41 @@ export type AdminAuditAction =
   // sexta na segunda produz um saldo de sexta, e a trilha precisa distinguir
   // "quando o dinheiro estava lá" de "quando alguém digitou".
   | "finance.cash_balance_reported"
-  | "finance.viewed";
+  | "finance.viewed"
+  // Custo MEDIDO de IA (SPEC-ASSISTENTE-IA sprint 7, D110/D111/D116). DUAS
+  // literais, e o corte é o mesmo dos cupons e do suporte: rotina × ato.
+  //
+  // `ai_spend.viewed` é rotina — uma linha por abertura de `/financeiro/ia` e
+  // por troca de período. É a leitura que atravessa TODAS as clínicas (papel com
+  // BYPASSRLS), então saber quem foi olhar o consumo da base inteira, e quando,
+  // é exatamente o que uma investigação vai querer primeiro. O metadata leva só
+  // o `period`.
+  //
+  // ⚠️ A leitura por clínica NÃO ganha literal nova: o `Medido` da ficha
+  // (AC-7.2.1) entra dentro de `client.viewed`, que já é gravada ao abrir a
+  // página, e a coluna da lista dentro de `organizations.listed`. Uma linha por
+  // bloco da mesma tela afogaria a trilha no mesmo volume que o corte do suporte
+  // existe para evitar.
+  //
+  // `ai_price.created` é o ato, e é APPEND-ONLY dos dois lados: não existe
+  // `ai_price.updated` nem `ai_price.deleted` porque o `zyma_admin` não tem
+  // `UPDATE` nem `DELETE` em `AiModelPrice` (grant-admin-write.sql:404). Se um
+  // dia aparecer uma dessas literais aqui, é sinal de que alguém afrouxou o
+  // GRANT — não de que a trilha ficou mais completa. O metadata leva provider,
+  // model, a vigência e a ORIGEM da cotação ('ptax' ou 'manual'), que é o que
+  // torna o número auditável (AC-7.1.6).
+  | "ai_spend.viewed"
+  | "ai_price.created"
+  // Consumo de assinaturas ICP-Brasil (SPEC-ICP-CERTILLION sprint 5, feature
+  // 5.2). Rotina, na régua de `ai_spend.viewed`: uma linha por leitura da
+  // página de consumo (e por troca de período). É a PRIMEIRA leitura de
+  // `SignatureAttempt` pelo painel — cross-tenant, papel com BYPASSRLS — então
+  // "quem foi olhar o consumo de assinaturas da base inteira, e quando" precisa
+  // de literal própria para ser filtrável. O metadata leva `period` e o `alvo`
+  // ("kpis" ou "por-tenant": são duas leituras independentes, porque a falha de
+  // um widget não pode derrubar o outro — AC-5.2.3). Sem `targetTenantId`: a
+  // leitura é da instalação inteira, como toda linha `*_spend.viewed`.
+  | "signature_consumption.viewed";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

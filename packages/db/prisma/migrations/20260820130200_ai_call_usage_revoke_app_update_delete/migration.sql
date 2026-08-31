@@ -1,0 +1,91 @@
+-- ============================================================================
+-- AiCallUsage: append-only com parede de BANCO, não só de convenção
+-- (SPEC-ASSISTENTE-IA Sprint 2, feature 2.1 — D110/D120; achado S1 do gate
+-- `verificar-seguranca:full` deste mesmo sprint).
+-- ============================================================================
+--
+-- POR QUE ESTA MIGRATION EXISTE
+--
+-- O `schema.prisma` abre a tabela com a promessa, por escrito:
+--
+--     APPEND-ONLY: nasce, nunca é editada nem apagada.
+--
+-- Essa promessa não tinha parede nenhuma. `AiCallUsage` nasce em
+-- `20260820130000_ai_usage`, DEPOIS de `20260721000001_app_role_grants`, cujo
+-- `ALTER DEFAULT PRIVILEGES` concede SELECT/INSERT/UPDATE/DELETE ao `zyma_app`
+-- em TODA tabela nova — o mesmo gotcha já pago em `PlanEntitlement`/
+-- `TenantEntitlementOverride`, `PlanPricing`, `Announcement`,
+-- `support_reply_recipient`, `TenantSuspension`, `SubscriptionEvent`,
+-- `CompanyLedgerEntry`/`PartnerPayout`, `CompanyCostRule`/`CompanyCostTier`,
+-- `CompanyCashBalance`, `TenantCharge` e `AdminAuditLog` (B376). O REVOKE
+-- compensatório do sprint (`20260820130100`) foi escrito só para a tabela
+-- VIZINHA, a de preço.
+--
+-- POR QUE A RLS NÃO RESOLVIA ISTO (e a exclusão anterior estava errada)
+--
+-- O guard `check-app-write-grants.mts` trazia, por escrito, a justificativa de
+-- deixar `AiCallUsage` fora da lista: "o runtime GRAVA o próprio consumo, e ali
+-- quem isola é a RLS por tenant". A primeira metade é verdadeira; a segunda não
+-- sustenta a conclusão.
+--
+-- A policy é `USING ("tenantId" = current_setting('app.current_tenant'))`, com o
+-- mesmo predicado no `WITH CHECK`. Ela separa o tenant A do tenant B — e **um
+-- UPDATE ou DELETE do tenant A sobre a PRÓPRIA linha satisfaz os dois lados do
+-- predicado**. Ou seja: a clínica que está sendo medida podia zerar o próprio
+-- `costMicros` e apagar a evidência, e o banco não recusava nada. Medido como
+-- `zyma_app`, com tenant sintético, dentro de uma transação com
+-- `app.current_tenant` setado: UPDATE passou, DELETE passou.
+--
+-- O que o runtime precisa é INSERT, e só isso.
+--
+-- POR QUE ISTO CONTRADIZIA O PRÓPRIO SPRINT
+--
+-- A migration `20260820130100` justifica o muro de `AiModelPrice` assim: "o
+-- mesmo runtime que consome IA poderia reescrever o preço do que consumiu: o
+-- número que dois sócios usam para decidir repasse passaria a ser editável por
+-- quem está sendo medido". O número que decide repasse é
+-- `AiCallUsage.costMicros`. O muro estava levantado no DERIVADO (o preço) e
+-- aberto no DADO (o consumo) — caminho longo fechado, caminho curto aberto.
+--
+-- POR QUE SÓ UPDATE/DELETE (e não `REVOKE INSERT`, como em `AiModelPrice`, nem
+-- `REVOKE ALL`, como em `CompanyLedgerEntry` e `AdminAuditLog`):
+--
+--   · INSERT é caminho de request do `apps/web`. É o sink de consumo
+--     (`apps/web/lib/ai-usage.ts`) que grava uma linha por chamada ao provedor,
+--     dentro da transação do tenant. Barrar INSERT não quebraria barulhento —
+--     apagaria a medição inteira, que é a razão de o sprint existir.
+--   · SELECT também: é ele que vai alimentar o teto de gasto da D113 (sprint 5)
+--     e qualquer leitura de consumo pelo próprio produto.
+--
+-- Mesma forma de `SubscriptionEvent` (`20260811000000`) e `TenantCharge`
+-- (sprint 14): "INSERT sim, o resto não".
+--
+-- SEGURANÇA DA APLICAÇÃO — verificado antes de aplicar, não presumido:
+-- varredura repo-wide não encontra nenhum `update`/`delete` sobre `aiCallUsage`
+-- em rota, action, worker ou script. O único acesso de escrita em código é o
+-- `tx.aiCallUsage.create(...)` de `apps/web/lib/ai-usage.ts`. A limpeza do teste
+-- de RLS (`packages/db/test/ai-usage.rls.test.ts`) roda como `neondb_owner` via
+-- `DIRECT_URL`, não como `zyma_app` — este REVOKE não a alcança.
+--
+-- Roda como OWNER (migrations usam DIRECT_URL) — que é quem concedeu os grants e
+-- portanto pode revogá-los. Idempotente: REVOKE de privilégio já ausente é no-op
+-- no Postgres, então reaplicar não falha.
+--
+-- ROLLBACK: para reverter (devolver a mutação de linha ao app — não
+-- recomendado, reabre o muro e revoga a promessa de append-only), rode como
+-- owner:
+--   GRANT UPDATE, DELETE ON "AiCallUsage" TO zyma_app;
+-- ----------------------------------------------------------------------------
+
+REVOKE UPDATE, DELETE ON "AiCallUsage" FROM zyma_app;
+
+-- INSERT e SELECT o app PRECISA, e são reafirmados aqui por clareza (os GRANTs
+-- já existem, vindos do default privileges; GRANT é idempotente). Um REVOKE
+-- largo demais nesta tabela não derrubaria o produto barulhentamente: pararia de
+-- medir em silêncio, que é a classe de falha que a D110 existe para eliminar.
+GRANT SELECT, INSERT ON "AiCallUsage" TO zyma_app;
+
+-- O GRANT do `zyma_admin` NÃO mora aqui: o papel não existe em dev, e uma
+-- migration que o mencione falha com `42704` e reverte inteira. Ele vive como
+-- allowlist revisada à mão em `packages/db/prisma/sql/grant-admin-write.sql`,
+-- aplicada na janela de corte para produção.

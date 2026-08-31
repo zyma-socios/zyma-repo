@@ -305,6 +305,8 @@ export default async function PatientPage({
     issuerName: issuerName.get(doc.createdBy) ?? "—",
     sessionId: doc.draftId ? (sessionByDraft.get(doc.draftId) ?? null) : null,
     signed: !!(doc as { signedPdfKey?: string | null }).signedPdfKey,
+    /* Mesma razão do `/documentos` — a marca vem do banco (AC-2.2.3). */
+    signatureAdapter: (doc as { signatureAdapter?: string | null }).signatureAdapter ?? null,
   }));
 
   const age = patient.birthDate

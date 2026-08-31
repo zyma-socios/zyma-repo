@@ -52,10 +52,12 @@ import {
   type SupportStatus,
 } from "@repo/contracts";
 import {
+  AI_ASSISTANT_USAGE_KIND,
   CompanyCostKeySchema,
   regraVigenteEm,
   type LancamentoParaRelatorio,
 } from "@repo/contracts";
+import type { CotacaoDoPreco, QuebraDeConsumo, UsdToBrlSource } from "@repo/contracts";
 import { ACOES_DA_TIMELINE } from "./timeline-acoes";
 import { recordAdminAudit } from "./admin-audit";
 import { sendEmail } from "./email";
@@ -64,6 +66,7 @@ import { capturarFalha, log } from "./observability";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
+  nextPeriod,
   previousPeriod,
   recentPeriods,
   saoPauloMonthStartUtc,
@@ -256,6 +259,98 @@ const AI_CONSULTS_KIND = "ai_consults";
 /* ── Leitores ─────────────────────────────────────────────────────────── */
 
 /**
+ * A PÁGINA DE ORGANIZAÇÕES — um lugar só para os DOIS ramos de `readOrganizations`.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE ELA EXISTE: `sort=ia` NÃO CABE NO `ORDER BY` DO BANCO
+ *
+ * O consumo de mensagens do assistente mora em `UsageCounter`, que — como
+ * `Subscription` — não tem relação Prisma com `organization` (o `tenantId` é só
+ * um `String`). Não existe `orderBy: { usageCounter: … }` para o Prisma resolver,
+ * e SQL cru está barrado no admin pelo `check-admin-access.mjs`.
+ *
+ * Então este eixo, e SÓ ele, ordena em memória. A razão longa, a medição que a
+ * torna defensável e o gatilho de reabertura estão no `ClientSortBySchema`
+ * (`@repo/contracts/admin`) — ⛔ leia lá antes de acrescentar um quarto eixo.
+ *
+ * ⚠️ O QUE VAI PARA A MEMÓRIA É **UMA COLUNA DE ID**, não a linha da lista. A
+ * página continua materializando `pageSize` linhas completas. É a mesma
+ * disciplina que o sprint 7 do admin aplicou ao ramo do filtro de status, e a
+ * diferença entre as duas é de ordem de grandeza, não cosmética.
+ *
+ * ⚠️ E A ORDENAÇÃO É ESTÁVEL DE PROPÓSITO. `Array.prototype.sort` é estável no
+ * ES2019 em diante, então clínicas com o MESMO consumo preservam a ordem que o
+ * banco já tinha dado (`createdAt` + `id` como desempate). Sem isso a mesma linha
+ * fecharia uma página e abriria a seguinte enquanto outra sumia da listagem —
+ * com o total do rodapé correto, porque o `count` não erra. É exatamente o
+ * defeito que o desempate por `id` foi criado para impedir no `orderBy`.
+ */
+async function paginaDeOrganizacoes(params: {
+  where: Prisma.organizationWhereInput | undefined;
+  orderBy: Prisma.organizationOrderByWithRelationInput[];
+  sortBy: ClientSortBy;
+  sortDir: SortDirection;
+  skip: number;
+  pageSize: number;
+}): Promise<{
+  total: number;
+  orgs: Prisma.organizationGetPayload<{ select: typeof ORG_LIST_SELECT }>[];
+}> {
+  const { where, orderBy, sortBy, sortDir, skip, pageSize } = params;
+
+  if (sortBy !== "ia") {
+    const [total, orgs] = await Promise.all([
+      prisma.organization.count({ where }),
+      prisma.organization.findMany({ where, orderBy, skip, take: pageSize, select: ORG_LIST_SELECT }),
+    ]);
+    return { total, orgs };
+  }
+
+  /*
+   * O eixo `ia`, em quatro passos. O primeiro é o único que toca a base inteira,
+   * e ele traz UMA coluna.
+   */
+  const todos = await prisma.organization.findMany({ where, orderBy, select: { id: true } });
+
+  /*
+   * ⚠️ O PERÍODO É O MÊS CORRENTE, e a coluna se chama "IA (mês)" por isso. Ela
+   * NÃO acompanha o `?periodo=` de outras telas: a franquia é do mês corrente por
+   * definição (é ele que se esgota e é ele que rearma), e uma coluna que
+   * mostrasse a franquia de julho ao lado de um status de assinatura de hoje
+   * misturaria dois tempos numa linha só.
+   */
+  const franquia = await franquiaDeAssistentePorTenant(currentPeriodSaoPaulo());
+
+  const ordenados = [...todos].sort((a, b) => {
+    const ua = franquia.get(a.id)?.usadas ?? 0;
+    const ub = franquia.get(b.id)?.usadas ?? 0;
+    return sortDir === "asc" ? ua - ub : ub - ua;
+  });
+
+  const idsDaPagina = ordenados.slice(skip, skip + pageSize).map((o) => o.id);
+  if (idsDaPagina.length === 0) return { total: todos.length, orgs: [] };
+
+  const linhas = await prisma.organization.findMany({
+    where: { id: { in: idsDaPagina } },
+    select: ORG_LIST_SELECT,
+  });
+
+  /*
+   * ⚠️ O `IN` NÃO PRESERVA A ORDEM — e este `map` é o que a devolve. Sem ele a
+   * página voltaria na ordem que o banco quisesse, e a coluna "ordenável"
+   * ordenaria só qual clínica CAI em cada página, não como elas aparecem dentro
+   * dela. É o tipo de defeito que passa despercebido com poucas linhas.
+   */
+  const porId = new Map(linhas.map((l) => [l.id, l]));
+  const orgs = idsDaPagina.flatMap((id) => {
+    const linha = porId.get(id);
+    return linha ? [linha] : [];
+  });
+
+  return { total: todos.length, orgs };
+}
+
+/**
  * Lista clínicas com plano, status, próxima cobrança e contagem de membros,
  * paginada e opcionalmente filtrada por status (US2).
  *
@@ -290,8 +385,17 @@ export async function readOrganizations(
    * Hoje é latente (27 clínicas, 50 por página) e vira real no cliente 51.
    * Já existem nomes empatados na base de dev.
    */
+  /*
+   * ⚠️ `ia` NÃO É COLUNA DE `organization` — passá-la ao `orderBy` do Prisma
+   * seria um `undefined` silencioso na cláusula, e a lista voltaria numa ordem
+   * qualquer sem nada acender. Neste eixo o banco ordena por `createdAt` e a
+   * ordenação de verdade acontece depois, em memória, sobre a franquia
+   * (ver `paginaDeOrganizacoes`). A ordem do banco vira o DESEMPATE — é o que
+   * faz duas clínicas com o mesmo consumo terem ordem estável entre páginas.
+   */
+  const eixoNoBanco: "name" | "createdAt" = sortBy === "ia" ? "createdAt" : sortBy;
   const orderBy: Prisma.organizationOrderByWithRelationInput[] = [
-    { [sortBy]: sortDir } as Prisma.organizationOrderByWithRelationInput,
+    { [eixoNoBanco]: sortDir } as Prisma.organizationOrderByWithRelationInput,
     { id: "asc" },
   ];
 
@@ -419,16 +523,7 @@ export async function readOrganizations(
     const where: Prisma.organizationWhereInput = searchWhere
       ? { AND: [{ id: { in: tenantIds } }, searchWhere] }
       : { id: { in: tenantIds } };
-    const [total, orgs] = await Promise.all([
-      prisma.organization.count({ where }),
-      prisma.organization.findMany({
-        where,
-        orderBy,
-        skip,
-        take: pageSize,
-        select: ORG_LIST_SELECT,
-      }),
-    ]);
+    const { total, orgs } = await paginaDeOrganizacoes({ where, orderBy, sortBy, sortDir, skip, pageSize });
 
     // A assinatura só é buscada para os ids DESTA página — é o segundo lugar
     // onde o ramo antigo pagava pela base inteira.
@@ -452,16 +547,14 @@ export async function readOrganizations(
     return { items, total, page, pageSize };
   }
 
-  const [total, orgs] = await Promise.all([
-    prisma.organization.count({ where: searchWhere }),
-    prisma.organization.findMany({
-      where: searchWhere,
-      orderBy,
-      skip,
-      take: pageSize,
-      select: ORG_LIST_SELECT,
-    }),
-  ]);
+  const { total, orgs } = await paginaDeOrganizacoes({
+    where: searchWhere,
+    orderBy,
+    sortBy,
+    sortDir,
+    skip,
+    pageSize,
+  });
   const ids = orgs.map((o) => o.id);
   const [subs, memberCounts] = await Promise.all([
     prisma.subscription.findMany({ where: { tenantId: { in: ids } }, select: SUB_LIST_SELECT }),
@@ -4164,4 +4257,905 @@ export async function informarSaldo(input: {
 
     return { id: linha.id };
   });
+}
+
+/**
+ * Os `stripeSubId` das suspensões ABERTAS — o lado B da reconciliação da B83.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * O QUE "ABERTA" SIGNIFICA AQUI, E POR QUE NÃO É O MESMO QUE "EXISTE"
+ *
+ * Uma `TenantSuspension` com `reactivatedAt` preenchido é uma suspensão que JÁ
+ * TERMINOU: a clínica voltou, e a cobrança dela deveria ter sido retomada. Se o
+ * Stripe ainda mostra `pause_collection` nessa assinatura, isso **também é um
+ * órfão** — o inverso do que a B83 nomeia, e igualmente invisível. Por isso o
+ * conjunto tem só as ABERTAS: cruzar contra todas as linhas esconderia a
+ * reativação que não chegou ao Stripe.
+ *
+ * ⚠️ `stripeSubId` é NULÁVEL na tabela, e o nulo é legítimo: clínica em
+ * onboarding ou `INCOMPLETE` não tem cobrança para pausar, e a suspensão dela é
+ * gravada assim mesmo (está escrito na action). Linha sem id não entra no
+ * conjunto — ela não pode casar com assinatura nenhuma, e deixá-la entrar como
+ * `null` faria um `has(null)` acidental esconder órfão de verdade.
+ *
+ * ⚠️ Leitura do PAINEL, sem `withTenant`: a pergunta é cross-tenant por
+ * natureza ("existe alguma clínica nesse estado?"), e é exatamente o tipo de
+ * leitura que o `zyma_admin` existe para fazer.
+ */
+export async function readOpenSuspensionSubIds(): Promise<Set<string>> {
+  const linhas = await prisma.tenantSuspension.findMany({
+    where: { reactivatedAt: null, stripeSubId: { not: null } },
+    select: { stripeSubId: true },
+  });
+
+  const ids = new Set<string>();
+  for (const linha of linhas) {
+    if (linha.stripeSubId) ids.add(linha.stripeSubId);
+  }
+  return ids;
+}
+
+/**
+ * De `stripeCustomerId` para a clínica — para a tela de reconciliação poder
+ * dizer QUEM está pausado, em vez de mostrar um `sub_...` que não significa
+ * nada para quem lê.
+ *
+ * ⚠️ Devolve o que ACHAR. Uma assinatura pausada cujo cliente não casa com
+ * nenhuma `Organization` é um achado por si só — cliente do Stripe sem clínica
+ * nossa —, e sumir com ele por não ter nome seria perder justamente o caso mais
+ * estranho. Quem chama trata a ausência.
+ */
+export async function readOrganizationsByStripeCustomer(
+  stripeCustomerIds: readonly string[],
+): Promise<Map<string, { tenantId: string; nome: string; slug: string }>> {
+  const ids = [...new Set(stripeCustomerIds.filter((id) => id.length > 0))];
+  if (ids.length === 0) return new Map();
+
+  /*
+   * ⚠️ DUAS consultas, e não um `include`: `Subscription` NÃO tem relação com a
+   * organização no schema — tem só `tenantId`, solto. `tenant: { select }` nem
+   * compila, e isso é um bom lembrete de que o vínculo aqui é por convenção e
+   * não por chave estrangeira.
+   */
+  const assinaturas = await prisma.subscription.findMany({
+    where: { stripeCustomerId: { in: ids } },
+    select: { stripeCustomerId: true, tenantId: true },
+  });
+  if (assinaturas.length === 0) return new Map();
+
+  const orgs = await prisma.organization.findMany({
+    where: { id: { in: [...new Set(assinaturas.map((a) => a.tenantId))] } },
+    select: { id: true, name: true, slug: true },
+  });
+  const porId = new Map(orgs.map((o) => [o.id, o]));
+
+  const mapa = new Map<string, { tenantId: string; nome: string; slug: string }>();
+  for (const assinatura of assinaturas) {
+    const org = porId.get(assinatura.tenantId);
+    if (!assinatura.stripeCustomerId || !org) continue;
+    mapa.set(assinatura.stripeCustomerId, {
+      tenantId: org.id,
+      nome: org.name,
+      slug: org.slug,
+    });
+  }
+  return mapa;
+}
+
+/* ── Custo MEDIDO de IA (SPEC-ASSISTENTE-IA sprint 7, D110/D111/D153) ──── */
+
+/**
+ * ☠️ ANTES DE MEXER EM QUALQUER COISA AQUI: EXISTEM DOIS "MEDIDO", E OS DOIS
+ * ESTÃO CERTOS.
+ *
+ * Este bloco é um deles. O outro mora a 200 linhas daqui, no
+ * `gastoDeIaNoPeriodo`, e as duas aritméticas são diferentes de propósito:
+ *
+ *   · `gastoDeIaNoPeriodo`  — soma `CompanyLedgerEntry` de categoria
+ *     `IA_RECARGA`. É **medido pela RECARGA**: o que a Zyma efetivamente PAGOU
+ *     ao provedor no período, conferido contra a FATURA. Alimenta
+ *     `/financeiro/custos` (sprint 12 do admin).
+ *   · o bloco abaixo — soma `AiCallUsage.costMicros`. É **medido POR CHAMADA**:
+ *     tokens × preço vigente, carimbado no instante da chamada (D110).
+ *     Alimenta `/financeiro/ia`, a ficha do cliente e a lista.
+ *
+ * ⛔ ELES NÃO BATEM, E NÃO DEVEM BATER. A recarga é caixa (compra-se crédito
+ * antes de gastar); a chamada é competência. E há uma terceira razão, que é a
+ * que mais engana: **`AiCallUsage` cobre só o LLM.** O Deepgram (ASR do scribe)
+ * segue sem medição nenhuma — então a soma por chamada é **PISO, não total**.
+ *
+ * ⛔ NUNCA rotule os dois com a mesma palavra na tela. "Medido" sozinho, em duas
+ * telas, com dois números que discordam, é como nasce o bug de número errado que
+ * não tem número errado — ninguém consegue nem formular o defeito. Os rótulos
+ * são "medido por chamada" e "medido pela recarga", e eles dizem a FONTE.
+ */
+
+/**
+ * ⚠️ AGREGADO, NUNCA A LINHA — e isto é alvo nomeado do `verificar-seguranca`
+ * deste sprint.
+ *
+ * A D153 trocou a view por `groupBy` direto na TABELA de chamadas, e o que se
+ * herda junto é a responsabilidade que a view dava de graça: `ai_monthly_spend`
+ * é um objeto ESTREITO, que não tem como devolver `refId` nem que alguém peça.
+ * Aqui a tabela inteira está ao alcance.
+ *
+ * `refId` é o id do rascunho, do registro importado ou da mensagem do
+ * assistente — é a chave que liga a linha de custo a um ATO CLÍNICO de uma
+ * clínica específica. O painel não tem nada que fazer com ela: a pergunta que
+ * ele responde é "quanto", por tipo, por modelo e por clínica.
+ *
+ * ⛔ Por isso NENHUM `by` deste bloco inclui `refId`, e nenhuma consulta daqui é
+ * `findMany` sobre `AiCallUsage`. `groupBy` devolve as chaves agrupadas e os
+ * agregados, e mais nada — a estreiteza volta a ser estrutural em vez de
+ * disciplinar.
+ */
+const SOMA_DE_CONSUMO = {
+  costMicros: true,
+  inputTokens: true,
+  outputTokens: true,
+  cacheWriteTokens: true,
+  cacheReadTokens: true,
+  thinkingTokens: true,
+} as const;
+
+/** O que uma linha de `groupBy` devolve, no recorte acima. */
+interface SomaCrua {
+  _count: { _all: number };
+  _sum: {
+    costMicros: number | null;
+    inputTokens: number | null;
+    outputTokens: number | null;
+    cacheWriteTokens: number | null;
+    cacheReadTokens: number | null;
+    thinkingTokens: number | null;
+  };
+}
+
+/** Monta a quebra da tela a partir da linha crua e da contagem de sem-preço. */
+function quebraDe(chave: string, linha: SomaCrua, semPreco: number): QuebraDeConsumo {
+  return {
+    chave,
+    chamadas: linha._count._all,
+    chamadasSemPreco: semPreco,
+    custoMicros: linha._sum.costMicros ?? 0,
+    inputTokens: linha._sum.inputTokens ?? 0,
+    outputTokens: linha._sum.outputTokens ?? 0,
+    cacheWriteTokens: linha._sum.cacheWriteTokens ?? 0,
+    cacheReadTokens: linha._sum.cacheReadTokens ?? 0,
+    thinkingTokens: linha._sum.thinkingTokens ?? 0,
+  };
+}
+
+/** A quebra vazia — zero em tudo, para quem não tem linha nenhuma no período. */
+function quebraVazia(chave: string): QuebraDeConsumo {
+  return {
+    chave,
+    chamadas: 0,
+    chamadasSemPreco: 0,
+    custoMicros: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+  };
+}
+
+/** Soma quebras numa só — o total da tela, sem uma sexta ida ao banco. */
+function somarQuebras(chave: string, linhas: readonly QuebraDeConsumo[]): QuebraDeConsumo {
+  return linhas.reduce<QuebraDeConsumo>(
+    (acc, l) => ({
+      chave,
+      chamadas: acc.chamadas + l.chamadas,
+      chamadasSemPreco: acc.chamadasSemPreco + l.chamadasSemPreco,
+      custoMicros: acc.custoMicros + l.custoMicros,
+      inputTokens: acc.inputTokens + l.inputTokens,
+      outputTokens: acc.outputTokens + l.outputTokens,
+      cacheWriteTokens: acc.cacheWriteTokens + l.cacheWriteTokens,
+      cacheReadTokens: acc.cacheReadTokens + l.cacheReadTokens,
+      thinkingTokens: acc.thinkingTokens + l.thinkingTokens,
+    }),
+    quebraVazia(chave),
+  );
+}
+
+/** O que a aba `/financeiro/ia` mostra de um período. */
+export interface PainelDeIa {
+  periodo: string;
+  /**
+   * ⚠️ O TOTAL É A SOMA DE **TUDO**, inclusive de linha sem clínica.
+   *
+   * "Quanto a Zyma gastou no mês" e "quanto cada clínica consumiu" são o MESMO
+   * dinheiro olhado por dois recortes — toda chamada de IA do produto é feita em
+   * nome de alguma clínica, e quem paga o provedor por todas elas é a Zyma. Não
+   * há separação entre "gasto da Zyma" e "gasto das clínicas"; há ATRIBUIÇÃO, e
+   * é ela que permite ver qual clínica puxa o custo.
+   */
+  total: QuebraDeConsumo;
+  /** scribe · ai_import · assistant · whatsapp_intent. */
+  porKind: QuebraDeConsumo[];
+  /** 'anthropic · claude-…' — a chave junta provider e model, que é como a linha se lê. */
+  porModelo: QuebraDeConsumo[];
+}
+
+/**
+ * O consumo medido do período, quebrado por tipo de chamada e por modelo.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ POR QUE `groupBy` E NÃO UMA VIEW (D153, decidida em 23/08/2026)
+ *
+ * A view `ai_monthly_spend` que já existe agrupa **só por `period`** — devolve
+ * `total_micros` e `chamadas`, e nada mais. Não tem `kind`, não tem `model` e
+ * não tem `tenantId`; as três telas deste sprint precisam dos três. Ela continua
+ * existindo e continua servindo ao que foi feita: o gate de teto do runtime.
+ *
+ * ☠️ E a RAZÃO que criou aquela view NÃO se aplica aqui — é o que mais engana.
+ * Ela nasceu porque o runtime da clínica (`zyma_app`) é NOBYPASSRLS e não
+ * conseguia somar cross-tenant; a própria migration diz que conceder BYPASSRLS
+ * ao runtime "resolveria em uma linha e abriria o consumo de toda a base". **O
+ * painel já tem BYPASSRLS.** Copiar o desenho por semelhança seria decidir por
+ * inércia — o modo de falha que a D145 nomeou.
+ *
+ * ☠️ O ÍNDICE DESTA TELA JÁ EXISTE E FOI CRIADO PARA ELA, no sprint 2:
+ * `AiCallUsage_period_kind_idx`, com o comentário *"a leitura do painel da
+ * Zyma"* escrito na migration `20260820130000_ai_usage`. Alguém previu esta
+ * consulta antes de ela existir.
+ *
+ * ⚠️ `model` NÃO está indexado: agrupar por `(period, provider, model)` filtra
+ * pelo índice e agrupa em memória. Irrelevante na faixa dimensionada (50–150 mil
+ * linhas/mês com 50 clínicas de perfil misto) e é o GATILHO DE REABERTURA
+ * escrito na D153 — se a tela ficar lenta, virar view é refactor local, e este
+ * `groupBy` fica como referência do número certo.
+ *
+ * ⚠️ QUATRO consultas e não duas: as de `priceRuleId: null` existem porque
+ * `costMicros` de uma chamada sem preço é **0**, e 0 somado é indistinguível de
+ * "não gastou". A contagem separada é o que deixa a tela dizer "indisponível"
+ * em vez de "R$ 0,00" (AC-7.1.2). Sem ela o painel mentiria com cara de número.
+ */
+export async function readPainelDeIa(input: {
+  adminUserId: string;
+  periodo: string;
+}): Promise<PainelDeIa> {
+  /*
+   * A auditoria ANTES da leitura, e fora de qualquer `try`: sem auditoria, sem
+   * dado (invariante 8, AC-7.1.7). Esta é a leitura que atravessa TODAS as
+   * clínicas — se alguma tinha de deixar rastro, é ela.
+   */
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "ai_spend.viewed",
+    // Sem `targetTenantId`: a leitura é cross-tenant por natureza. Se um dia
+    // aparecer alvo aqui, alguma coisa se misturou.
+    metadata: { period: input.periodo, alvo: "painel" },
+  });
+
+  const where = { period: input.periodo };
+  const [porKind, semPrecoPorKind, porModelo, semPrecoPorModelo] = await Promise.all([
+    prisma.aiCallUsage.groupBy({
+      by: ["kind"],
+      where,
+      _count: { _all: true },
+      _sum: SOMA_DE_CONSUMO,
+    }),
+    prisma.aiCallUsage.groupBy({
+      by: ["kind"],
+      where: { ...where, priceRuleId: null },
+      _count: { _all: true },
+    }),
+    prisma.aiCallUsage.groupBy({
+      by: ["provider", "model"],
+      where,
+      _count: { _all: true },
+      _sum: SOMA_DE_CONSUMO,
+    }),
+    prisma.aiCallUsage.groupBy({
+      by: ["provider", "model"],
+      where: { ...where, priceRuleId: null },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const semPrecoKind = new Map(semPrecoPorKind.map((l) => [l.kind, l._count._all]));
+  /*
+   * ⚠️ A CHAVE DO MAPA USA `\0` COMO SEPARADOR, e a da TELA usa " · ". Não é
+   * inconsistência de estilo.
+   *
+   * `model` é campo LIVRE — o id vem do fornecedor e nada no schema o impede de
+   * conter espaço, ponto ou hífen. Com um separador que pode aparecer no dado,
+   * dois pares diferentes de (provider, model) colidiriam numa chave só, e o
+   * contador de "sem preço" iria para a linha errada em SILÊNCIO: a tela diria
+   * "indisponível" sobre um modelo que tem preço e "ok" sobre um que não tem.
+   * `\0` não aparece em identificador de modelo nenhum.
+   */
+  const chaveDoModelo = (provider: string, model: string) => `${provider}\0${model}`;
+  const semPrecoModelo = new Map(
+    semPrecoPorModelo.map((l) => [chaveDoModelo(l.provider, l.model), l._count._all]),
+  );
+
+  const quebrasPorKind = porKind
+    .map((l) => quebraDe(l.kind, l, semPrecoKind.get(l.kind) ?? 0))
+    .sort((a, b) => b.custoMicros - a.custoMicros || a.chave.localeCompare(b.chave));
+
+  const quebrasPorModelo = porModelo
+    .map((l) =>
+      quebraDe(
+        `${l.provider} · ${l.model}`,
+        l,
+        semPrecoModelo.get(chaveDoModelo(l.provider, l.model)) ?? 0,
+      ),
+    )
+    .sort((a, b) => b.custoMicros - a.custoMicros || a.chave.localeCompare(b.chave));
+
+  /*
+   * O total sai da quebra por `kind`, e não da por modelo. As duas dão o mesmo
+   * número — é a mesma tabela agrupada de dois jeitos —, e escolher a de
+   * vocabulário FECHADO (`kind` acompanha o do `UsageCounter`) é o que evita um
+   * total que se mexe porque um modelo novo apareceu com nome estranho.
+   */
+  return {
+    periodo: input.periodo,
+    total: somarQuebras("total", quebrasPorKind),
+    porKind: quebrasPorKind,
+    porModelo: quebrasPorModelo,
+  };
+}
+
+/**
+ * O consumo medido POR CLÍNICA no período — a atribuição (features 7.2 e 7.3).
+ *
+ * ☠️ ESTA SOMA É **POR CLÍNICA**, E ELA DEIXA DE FORA A LINHA DE `tenantId`
+ * NULO — de propósito, e o dia em que isso importar não vai avisar.
+ *
+ * `tenantId` é nulável em `AiCallUsage` como lugar RESERVADO: existe para o dia
+ * em que a Zyma fizer uma chamada que não é de nenhuma clínica (o assistente
+ * sobre a própria empresa, por exemplo). **Hoje não há nenhuma** — o docblock do
+ * campo diz isso com todas as letras, e é por isso que o `readPainelDeIa` pode
+ * somar TUDO sem se preocupar.
+ *
+ * ⚠️ No dia em que existir a primeira, esta soma vai ignorá-la em SILÊNCIO
+ * (`NULL = 'x'` nunca é TRUE) e o total por clínica deixará de bater com o total
+ * geral. Não é defeito desta função: é a pergunta que ela responde. Quem for
+ * investigar "por que os dois totais discordam" começa por este parágrafo.
+ */
+export async function consumoDeIaPorTenant(
+  periodo: string,
+): Promise<Map<string, QuebraDeConsumo>> {
+  const [porTenant, semPreco] = await Promise.all([
+    prisma.aiCallUsage.groupBy({
+      by: ["tenantId"],
+      where: { period: periodo, tenantId: { not: null } },
+      _count: { _all: true },
+      _sum: SOMA_DE_CONSUMO,
+    }),
+    prisma.aiCallUsage.groupBy({
+      by: ["tenantId"],
+      where: { period: periodo, tenantId: { not: null }, priceRuleId: null },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const semPrecoPorTenant = new Map(semPreco.map((l) => [l.tenantId ?? "", l._count._all]));
+
+  const mapa = new Map<string, QuebraDeConsumo>();
+  for (const linha of porTenant) {
+    // O `where` já barrou o nulo; a guarda existe para o TIPO, que continua
+    // nulável, e some junto no dia em que o campo deixar de ser opcional.
+    if (!linha.tenantId) continue;
+    mapa.set(
+      linha.tenantId,
+      quebraDe(linha.tenantId, linha, semPrecoPorTenant.get(linha.tenantId) ?? 0),
+    );
+  }
+  return mapa;
+}
+
+/**
+ * O consumo medido de UMA clínica no período — o "Medido" da ficha (AC-7.2.1).
+ *
+ * ⚠️ SEM auditoria própria: a página da ficha já gravou `client.viewed` ao
+ * abrir, e uma linha por bloco da mesma tela afogaria a trilha. É a mesma
+ * decisão registrada no `readEntitlements`, e a razão pela qual `ai_spend.viewed`
+ * existe só para a leitura cross-tenant.
+ *
+ * ⚠️ Devolve a quebra ZERADA para clínica sem chamada, e quem distingue "zero" de
+ * "não houve" é o `chamadas`, não o `custoMicros` — os dois são 0 nos dois casos.
+ * É a distinção do `estadoDoCusto`, e ela existe porque "R$ 0,00" e "sem medição
+ * no período" são respostas a perguntas diferentes (AC-7.2.3).
+ */
+export async function consumoDeIaDoTenant(
+  tenantId: string,
+  periodo: string,
+): Promise<QuebraDeConsumo> {
+  const porTenant = await consumoDeIaPorTenant(periodo);
+  return porTenant.get(tenantId) ?? quebraVazia(tenantId);
+}
+
+/** Uma linha da tabela de preços, como a tela a lê. */
+export interface PrecoDeIaNaTela {
+  id: string;
+  provider: string;
+  model: string;
+  inputMicrosPerMTok: number;
+  outputMicrosPerMTok: number;
+  cacheWriteMicrosPerMTok: number;
+  cacheReadMicrosPerMTok: number;
+  /** `null` quando o preço foi informado direto em real. */
+  usdToBrl: number | null;
+  usdToBrlDate: Date | null;
+  /** 'ptax' = buscada no Banco Central · 'manual' = digitada. A diferença é a auditabilidade. */
+  usdToBrlSource: UsdToBrlSource | null;
+  effectiveFrom: Date;
+  createdByAdminId: string;
+  createdAt: Date;
+}
+
+/**
+ * O histórico de preços, do mais novo para o mais velho dentro de cada modelo.
+ *
+ * ⚠️ HISTÓRICO, e não "o preço atual". A tabela é versionada por
+ * `effectiveFrom` e a tela mostra todas as vigências (AC-7.1.3) — é isso que
+ * permite conferir por que a chamada de julho custou o que custou. Filtrar aqui
+ * pelo que vige hoje esconderia exatamente a informação que a D111 existe para
+ * preservar.
+ *
+ * ⚠️ `Decimal` → `number` acontece AQUI, na leitura, e não no contrato: o
+ * `AiModelPriceSchema` fala em número porque a tela e a aritmética falam. A
+ * fonte (PTAX) tem 4 casas e a coluna é `Decimal(12,6)`, então o `Number()` não
+ * perde nada que a fonte tivesse — e a coluna tem 6 casas em vez do default de
+ * 30 justamente para não convidar a acreditar em precisão que a fonte não tem.
+ */
+export async function readPrecosDeIa(adminUserId: string): Promise<PrecoDeIaNaTela[]> {
+  await recordAdminAudit({
+    adminUserId,
+    action: "ai_spend.viewed",
+    metadata: { alvo: "precos" },
+  });
+
+  const linhas = await prisma.aiModelPrice.findMany({
+    select: {
+      id: true,
+      provider: true,
+      model: true,
+      inputMicrosPerMTok: true,
+      outputMicrosPerMTok: true,
+      cacheWriteMicrosPerMTok: true,
+      cacheReadMicrosPerMTok: true,
+      usdToBrl: true,
+      usdToBrlDate: true,
+      usdToBrlSource: true,
+      effectiveFrom: true,
+      createdByAdminId: true,
+      createdAt: true,
+    },
+    orderBy: [{ provider: "asc" }, { model: "asc" }, { effectiveFrom: "desc" }],
+  });
+
+  return linhas.map((l) => ({
+    ...l,
+    usdToBrl: l.usdToBrl === null ? null : Number(l.usdToBrl),
+    usdToBrlSource: (l.usdToBrlSource as UsdToBrlSource | null) ?? null,
+  }));
+}
+
+/** Já existe preço deste par de provedor/modelo com esta MESMA vigência. */
+export class PrecoDeIaJaExisteError extends Error {
+  constructor(provider: string, model: string, effectiveFrom: Date) {
+    const dia = effectiveFrom.toISOString().slice(0, 10);
+    super(`Já existe preço de ${provider}/${model} valendo a partir de ${dia}.`);
+    this.name = "PrecoDeIaJaExisteError";
+  }
+}
+
+/**
+ * Acrescenta um preço. **NÃO edita e não apaga** — não existe função para isso
+ * neste arquivo, e a ausência é o desenho (AC-7.1.3).
+ *
+ * ☠️ O BANCO IMPÕE A MESMA COISA, E OS DOIS LADOS EXISTEM DE PROPÓSITO. O
+ * `zyma_admin` tem `SELECT, INSERT` em `AiModelPrice` e nem `UPDATE` nem
+ * `DELETE` (`prisma/sql/grant-admin-write.sql:404`, com a razão escrita ao lado
+ * do grant). ⚠️ Não escreva "a garantia é do GRANT": ela é das duas coisas.
+ * Confiar só na primeira produziu o B291 e o B243.
+ *
+ * ⚠️ O `@@unique([provider, model, effectiveFrom])` não é conveniência: dois
+ * preços com a MESMA vigência tornariam o custo do mês dependente da ordem em
+ * que o banco devolveu as linhas — o mesmo número mudando entre dois refreshes,
+ * sem nada ter mudado. O `P2002` vira erro de negócio em vez de 500.
+ */
+export async function criarPrecoDeIa(input: {
+  adminUserId: string;
+  provider: string;
+  model: string;
+  inputMicrosPerMTok: number;
+  outputMicrosPerMTok: number;
+  cacheWriteMicrosPerMTok: number;
+  cacheReadMicrosPerMTok: number;
+  effectiveFrom: Date;
+  cotacao: CotacaoDoPreco | null;
+}): Promise<{ id: string }> {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const row = await tx.aiModelPrice.create({
+        data: {
+          provider: input.provider,
+          model: input.model,
+          inputMicrosPerMTok: input.inputMicrosPerMTok,
+          outputMicrosPerMTok: input.outputMicrosPerMTok,
+          cacheWriteMicrosPerMTok: input.cacheWriteMicrosPerMTok,
+          cacheReadMicrosPerMTok: input.cacheReadMicrosPerMTok,
+          usdToBrl: input.cotacao?.valor ?? null,
+          usdToBrlDate: input.cotacao?.data ?? null,
+          usdToBrlSource: input.cotacao?.origem ?? null,
+          effectiveFrom: input.effectiveFrom,
+          createdByAdminId: input.adminUserId,
+        },
+        select: { id: true },
+      });
+
+      await recordAdminAudit(
+        {
+          adminUserId: input.adminUserId,
+          action: "ai_price.created",
+          // Sem `targetTenantId`: preço é custo da EMPRESA, não de clínica.
+          metadata: {
+            priceId: row.id,
+            provider: input.provider,
+            model: input.model,
+            effectiveFrom: input.effectiveFrom.toISOString(),
+            // A ORIGEM da cotação vai para a trilha porque é ela que torna o
+            // número auditável (AC-7.1.6): uma cotação buscada e uma digitada
+            // são a mesma linha sem este campo.
+            cotacaoOrigem: input.cotacao?.origem ?? null,
+          },
+        },
+        tx,
+      );
+
+      return row;
+    });
+  } catch (erro) {
+    if (erro instanceof Prisma.PrismaClientKnownRequestError && erro.code === "P2002") {
+      throw new PrecoDeIaJaExisteError(input.provider, input.model, input.effectiveFrom);
+    }
+    throw erro;
+  }
+}
+
+/**
+ * A FRANQUIA DE MENSAGENS DO ASSISTENTE, POR CLÍNICA (feature 7.3, D112).
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ ESTA FUNÇÃO NÃO FALA DE CUSTO, E A COLUNA QUE ELA ALIMENTA TAMBÉM NÃO
+ *
+ * É a leitura mais fácil de errar deste sprint, porque a coluna se chama
+ * "IA (mês)" numa tela cujo assunto é dinheiro. O `AC-7.3.2` é explícito: a
+ * célula mostra **usadas / limite** (`"412 / 500"`), e o `AC-7.3.3` fala em
+ * "bateu o TETO" — os dois são a franquia da **D112**
+ * (`ai_assistant_messages_per_month`), não a soma de `AiCallUsage.costMicros`.
+ *
+ * ⚠️ E a razão não é arbitrária: um numerador de CUSTO não tem denominador. "R$
+ * 4,12 / 500" não quer dizer nada. O que torna a coluna acionável é saber se a
+ * clínica está confortável ou raspando o teto — que é a decisão que a D112 pede
+ * para calibrar.
+ *
+ * ⚠️ DIVERGÊNCIA REGISTRADA: o `page_structure` da 7.3 lista como fonte de dado
+ * "agregação de AiCallUsage por tenant no mês". Os acceptance criteria mandam
+ * (é o que o `evaluator` roda), e eles pedem a franquia. O consumo medido por
+ * chamada continua alimentando `/financeiro/ia` e a ficha do cliente (7.2), que
+ * é onde a pergunta é sobre dinheiro.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ⚠️ QUATRO CONSULTAS PARA A LISTA INTEIRA, e não quatro por linha.
+ *
+ * Cinquenta clínicas dariam duzentas idas ao banco para responder a mesma
+ * pergunta com recortes diferentes. É a mesma disciplina do `contarLeituras` dos
+ * avisos e do `carregarSegmentos` — e o `readEntitlements`, que resolve UMA
+ * clínica, continua existindo para a ficha, onde a pergunta é de uma só.
+ *
+ * ⚠️ A RESOLUÇÃO REPETE A PRECEDÊNCIA DO `readEntitlements` (override > plano >
+ * ausente), e isso é duplicação com risco: no dia em que a precedência mudar num
+ * lugar e não no outro, a lista e a ficha vão discordar sobre a MESMA clínica —
+ * sem nada acender. ⛔ Quem mexer numa mexe na outra. (Unificar as duas é
+ * refactor legítimo e maior que este sprint: a versão de uma clínica resolve as
+ * 14 chaves e esta resolve uma só.)
+ */
+export interface FranquiaDoAssistente {
+  /** Mensagens do assistente consumidas no período. */
+  usadas: number;
+  /**
+   * O teto. `null` = plano SEM teto (ilimitado) — não "desconhecido".
+   *
+   * ⚠️ A diferença entre `null` e `0` é toda a informação: `0` é clínica sem
+   * assinatura resolvida (o fail-closed do resolvedor), e ali quem fala é o gate
+   * de assinatura, não a coluna de consumo.
+   */
+  limite: number | null;
+  /** `true` quando o teto veio de uma exceção por tenant, não do plano. */
+  porExcecao: boolean;
+}
+
+export async function franquiaDeAssistentePorTenant(
+  periodo: string,
+): Promise<Map<string, FranquiaDoAssistente>> {
+  const CHAVE: EntitlementKey = "ai_assistant_messages_per_month";
+
+  const [contadores, assinaturas, doPlano, excecoes] = await Promise.all([
+    prisma.usageCounter.findMany({
+      where: { kind: AI_ASSISTANT_USAGE_KIND, period: periodo },
+      select: { tenantId: true, count: true },
+    }),
+    prisma.subscription.findMany({ select: { tenantId: true, plan: true } }),
+    prisma.planEntitlement.findMany({
+      where: { key: CHAVE },
+      select: { plan: true, value: true },
+    }),
+    prisma.tenantEntitlementOverride.findMany({
+      where: { key: CHAVE },
+      select: { tenantId: true, value: true },
+    }),
+  ]);
+
+  const usadasPorTenant = new Map(contadores.map((c) => [c.tenantId, c.count]));
+  const planoPorTenant = new Map(assinaturas.map((a) => [a.tenantId, a.plan as PlanId | null]));
+  const limitePorPlano = new Map(doPlano.map((p) => [p.plan, decodeEntitlementValue(p.value)]));
+  const excecaoPorTenant = new Map(
+    excecoes.map((e) => [e.tenantId, decodeEntitlementValue(e.value)] as const),
+  );
+
+  /*
+   * O universo de chaves é a UNIÃO de quem consumiu e quem tem assinatura — não
+   * só quem consumiu. Uma clínica com teto e consumo zero precisa aparecer na
+   * lista para o "—" da célula significar "não usou" em vez de "não sei".
+   */
+  const tenants = new Set<string>([...usadasPorTenant.keys(), ...planoPorTenant.keys()]);
+
+  const mapa = new Map<string, FranquiaDoAssistente>();
+  for (const tenantId of tenants) {
+    const excecao = excecaoPorTenant.get(tenantId);
+    const plano = planoPorTenant.get(tenantId) ?? null;
+    const doCatalogo = plano ? limitePorPlano.get(plano) : undefined;
+
+    /*
+     * ⚠️ A EXCEÇÃO VENCE, E O `undefined` NÃO É EXCEÇÃO. `decodeEntitlementValue`
+     * devolve `undefined` para JSON quebrado — tratar isso como "exceção com
+     * valor nulo" faria uma linha corrompida no banco virar teto zero, e a
+     * clínica apareceria raspando um teto que ninguém definiu.
+     */
+    const bruto = excecao !== undefined ? excecao : (doCatalogo ?? undefined);
+    const limite =
+      bruto === undefined
+        ? 0
+        : bruto === "unlimited"
+          ? null
+          : bruto === null
+            ? 0
+            : bruto;
+
+    mapa.set(tenantId, {
+      usadas: usadasPorTenant.get(tenantId) ?? 0,
+      limite,
+      porExcecao: excecao !== undefined,
+    });
+  }
+  return mapa;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * CONSUMO DE ASSINATURAS ICP-BRASIL (SPEC-ICP-CERTILLION, sprint 5, feature 5.2)
+ *
+ * A PRIMEIRA leitura de `SignatureAttempt` pelo painel. O que se conta é o ATO
+ * COBRADO (INV-4, aprovada pelo dono em 30/08/2026): linha com `transactionId`
+ * no período, no fuso da clínica — NUNCA por status. O sprint 4 mediu o porquê:
+ * linha com `transactionId` PAGOU, inclusive com `status: ERRO` (B453/M15);
+ * `BAIXADA` ≠ "guardado" (B465); e a órfã da D84 foi cobrada — a fatura da
+ * Certillion a traz, então ela CONTA aqui (decisão de produto, notas do sprint
+ * 5). Contar por status divergiria da fatura, e número de dinheiro divergente
+ * da fatura é o defeito que esta tela existe para evitar (INV-2).
+ *
+ * ⚠️ A JANELA É A MESMA DO GATE `podeAssinar` E DA VIEW GLOBAL: mês do fuso da
+ * clínica (`America/Sao_Paulo`) sobre `createdAt`, com as duas bordas vindas de
+ * `saoPauloMonthStartUtc` (que delega ao banco de fusos — D77 proíbe offset à
+ * mão). Mesma coluna, mesma conversão: o número do painel e o número que recusa
+ * assinatura não podem brigar.
+ *
+ * ⚠️ `SignatureAttempt` tem RLS e o painel a lê MESMO ASSIM porque o
+ * `zyma_admin` é BYPASSRLS (grant-admin-write.sql) — em dev o papel é o owner.
+ * A tabela NÃO tem campo clínico (identificadores, hash, status, bytes), e é
+ * assim que tem de continuar: quem quiser guardar conteúdo está criando outra
+ * tabela, não ampliando esta (mesma nota estrutural do `aiCallUsage`).
+ *
+ * ⚠️ DUAS leituras independentes, cada uma com a própria auditoria, DE
+ * PROPÓSITO: o AC-5.2.3 exige que a falha de um widget não derrube os demais, e
+ * a independência aqui é o que torna isso estrutural em vez de teatral. O custo
+ * é uma linha de trilha a mais por visita — o mesmo preço que `/financeiro/ia`
+ * já paga com `alvo` distinto.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/** A janela `[início do mês, início do mês seguinte)` de um AAAA-MM, em UTC. */
+function janelaDoPeriodo(periodo: string): { gte: Date; lt: Date } {
+  return {
+    gte: saoPauloMonthStartUtc(periodo),
+    lt: saoPauloMonthStartUtc(nextPeriod(periodo)),
+  };
+}
+
+/** O `where` do ato cobrado — a INV-4 escrita uma vez, usada pelas duas leituras. */
+function whereAtoCobrado(periodo: string) {
+  return {
+    transactionId: { not: null },
+    createdAt: janelaDoPeriodo(periodo),
+  } as const;
+}
+
+/** Os KPIs da página de consumo — contagem e transferência do período. */
+export interface KpisDeAssinaturas {
+  periodo: string;
+  /** Atos cobrados no período (linhas com `transactionId`, INV-4). */
+  assinaturas: number;
+  /**
+   * Soma de `bytesSent + bytesReceived` das linhas cobradas. ⚠️ PISO quando
+   * `linhasSemMedicao > 0`: linha sem medição soma zero, e zero somado é
+   * indistinguível de "não transferiu" — é a mesma classe do custo sem preço
+   * do painel de IA, e a tela precisa dizer "piso" em vez de fingir total.
+   */
+  bytesTransferidos: number;
+  /** Linhas cobradas em que a transferência não foi (toda) medida. */
+  linhasSemMedicao: number;
+}
+
+/**
+ * Os KPIs do consumo de assinaturas no período (AC-5.2.1/AC-5.2.4).
+ *
+ * As duas consultas rodam numa transação: um snapshot consistente é o que faz
+ * "a contagem exibida é a soma do banco no instante da exibição" (INV-2) ser
+ * literalmente verdade — contagem e soma de bytes saem do mesmo instante.
+ */
+export async function readKpisDeAssinaturas(input: {
+  adminUserId: string;
+  periodo: string;
+}): Promise<KpisDeAssinaturas> {
+  // Auditoria ANTES da leitura, fora de qualquer try: sem auditoria, sem dado.
+  // É leitura cross-tenant (BYPASSRLS) — se alguma deixa rastro, é ela.
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "signature_consumption.viewed",
+    metadata: { period: input.periodo, alvo: "kpis" },
+  });
+
+  const where = whereAtoCobrado(input.periodo);
+  const [agregado, semMedicao] = await prisma.$transaction([
+    prisma.signatureAttempt.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: { bytesSent: true, bytesReceived: true },
+    }),
+    /*
+     * `OR` e não `AND`: linha com SÓ uma das pontas medida também deixa a soma
+     * incompleta (faltou a outra ponta), então também é "sem medição completa".
+     */
+    prisma.signatureAttempt.count({
+      where: { ...where, OR: [{ bytesSent: null }, { bytesReceived: null }] },
+    }),
+  ]);
+
+  return {
+    periodo: input.periodo,
+    assinaturas: agregado._count._all,
+    bytesTransferidos: (agregado._sum.bytesSent ?? 0) + (agregado._sum.bytesReceived ?? 0),
+    linhasSemMedicao: semMedicao,
+  };
+}
+
+/** Uma linha do detalhe por tenant da página de consumo. */
+export interface ConsumoDeAssinaturasDoTenant {
+  tenantId: string;
+  /** Nome da organização — o `tenantId` cru quando ela não existir mais. */
+  nome: string;
+  plano: PlanId | null;
+  /** Atos cobrados do tenant no período (INV-4). */
+  assinaturas: number;
+  /**
+   * O teto VIGENTE HOJE (override > plano > fail-closed 0; `null` =
+   * "unlimited"). ⚠️ Vigente hoje, não no período exibido: teto é configuração
+   * sem histórico, e a tela diz isso quando o período não é o corrente.
+   */
+  teto: number | null;
+  /** `true` quando o teto veio de exceção por tenant (D46), não do plano. */
+  porExcecao: boolean;
+}
+
+/**
+ * O consumo por tenant no período, com o teto vigente de cada um
+ * (AC-5.2.4/AC-5.2.7).
+ *
+ * ⚠️ SÓ TENANTS COM CONSUMO NO PERÍODO: tenant sem ato cobrado não tem linha —
+ * o estado vazio da tabela fala por ele, e "aproximar-se do teto" exige
+ * consumo. (O universo-união da `franquiaDeAssistentePorTenant` serve à lista
+ * de clientes, onde "—" precisa distinguir "não usou" de "não sei"; aqui a
+ * pergunta é "quem está consumindo a credencial".)
+ *
+ * ⚠️ A RESOLUÇÃO DO TETO REPETE A PRECEDÊNCIA de `readEntitlements` e
+ * `franquiaDeAssistentePorTenant` (override > plano > fail-closed), TERCEIRA
+ * instância da duplicação que aquela função já declara com "⛔ quem mexer numa
+ * mexe na outra" — agora são três. O refactor que unifica continua legítimo e
+ * continua maior que um sprint.
+ */
+export async function readConsumoDeAssinaturasPorTenant(input: {
+  adminUserId: string;
+  periodo: string;
+}): Promise<ConsumoDeAssinaturasDoTenant[]> {
+  const CHAVE: EntitlementKey = "max_signatures_per_month";
+
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "signature_consumption.viewed",
+    metadata: { period: input.periodo, alvo: "por-tenant" },
+  });
+
+  const porTenant = await prisma.signatureAttempt.groupBy({
+    by: ["tenantId"],
+    where: whereAtoCobrado(input.periodo),
+    _count: { _all: true },
+  });
+  if (porTenant.length === 0) return [];
+
+  const ids = porTenant.map((l) => l.tenantId);
+  const [organizacoes, assinaturasDePlano, doPlano, excecoes] = await Promise.all([
+    prisma.organization.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    }),
+    prisma.subscription.findMany({
+      where: { tenantId: { in: ids } },
+      select: { tenantId: true, plan: true },
+    }),
+    prisma.planEntitlement.findMany({
+      where: { key: CHAVE },
+      select: { plan: true, value: true },
+    }),
+    prisma.tenantEntitlementOverride.findMany({
+      where: { key: CHAVE, tenantId: { in: ids } },
+      select: { tenantId: true, value: true },
+    }),
+  ]);
+
+  const nomePorTenant = new Map(organizacoes.map((o) => [o.id, o.name]));
+  const planoPorTenant = new Map(
+    assinaturasDePlano.map((a) => [a.tenantId, a.plan as PlanId | null]),
+  );
+  const limitePorPlano = new Map(doPlano.map((p) => [p.plan, decodeEntitlementValue(p.value)]));
+  const excecaoPorTenant = new Map(
+    excecoes.map((e) => [e.tenantId, decodeEntitlementValue(e.value)] as const),
+  );
+
+  const linhas = porTenant.map((linha): ConsumoDeAssinaturasDoTenant => {
+    const excecao = excecaoPorTenant.get(linha.tenantId);
+    const plano = planoPorTenant.get(linha.tenantId) ?? null;
+    const doCatalogo = plano ? limitePorPlano.get(plano) : undefined;
+
+    // A exceção vence, e `undefined` NÃO é exceção (JSON quebrado no banco não
+    // vira teto zero) — mesma guarda, mesma razão da franquia do assistente.
+    const bruto = excecao !== undefined ? excecao : (doCatalogo ?? undefined);
+    const teto =
+      bruto === undefined
+        ? 0
+        : bruto === "unlimited"
+          ? null
+          : bruto === null
+            ? 0
+            : bruto;
+
+    return {
+      tenantId: linha.tenantId,
+      nome: nomePorTenant.get(linha.tenantId) ?? linha.tenantId,
+      plano,
+      assinaturas: linha._count._all,
+      teto,
+      porExcecao: excecao !== undefined,
+    };
+  });
+
+  // Maior consumidor primeiro — é quem a credencial sente; empate por nome.
+  return linhas.sort(
+    (a, b) => b.assinaturas - a.assinaturas || a.nome.localeCompare(b.nome, "pt-BR"),
+  );
 }

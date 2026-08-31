@@ -1,6 +1,7 @@
 import {
   baseSentryOptions,
   createLogger,
+  safeErrorForTransport,
   scrubContext,
   scrubText,
   type BaseSentryOptions,
@@ -66,6 +67,18 @@ export function sentryOptions(): BaseSentryOptions {
  */
 export const log = {
   suporte: createLogger("suporte"),
+  /**
+   * O painel de custo de IA (sprint 7). Canal próprio, e não `suporte`, porque
+   * o que ele registra é de outra natureza: indisponibilidade do Banco Central
+   * e recusa de consulta ao PTAX — infraestrutura de terceiro, sem nada da
+   * clínica dentro. Misturá-lo no canal de suporte faria a busca por "por que o
+   * chamado não foi respondido" trombar com ruído de cotação.
+   *
+   * ⚠️ NUNCA recebe corpo de resposta de provedor — só o NOME do erro e o
+   * NÚMERO do status (B373). A regra vale aqui apesar de o payload enviado ao
+   * PTAX ser uma data: o que se protege é a CLASSE, não este adapter.
+   */
+  ia: createLogger("ia"),
 };
 
 /**
@@ -92,7 +105,14 @@ export async function capturarFalha(
   if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
   try {
     const Sentry = await import("@sentry/nextjs");
-    Sentry.captureException(erro instanceof Error ? erro : new Error(mensagem), {
+    /*
+     * ⚠️ REDUZIDO, nunca cru — mesma regra do `apps/web` (achado V2 do gate
+     * `verificar-seguranca:full`, 4ª rodada). O painel "não processa PHI" na
+     * descrição, mas LÊ `user` e `Organization`, e um erro do Prisma ecoa na
+     * própria mensagem o bloco que falhou. Espelho que diverge é o espelho que
+     * vaza.
+     */
+    Sentry.captureException(safeErrorForTransport(erro, mensagem), {
       level: "error",
       tags: { subsistema: scrubText(mensagem).slice(0, 40) },
       contexts: { zyma: (scrubContext(campos ?? {}) ?? {}) as Record<string, unknown> },

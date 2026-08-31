@@ -78,6 +78,67 @@ export const SAFE_CONTEXT_KEYS = new Set([
    * daqui, e de propósito: ele pode ter dado de paciente.
    */
   "ticketId",
+  /**
+   * A CONVERSA do assistente (SPEC-ASSISTENTE-IA sprint 4). Mesmo caso do
+   * `ticketId` logo acima, e pela mesma razão: cuid opaco que liga o log ao
+   * turno sem dizer nada sobre ninguém.
+   *
+   * ☠️ O CORPO DA CONVERSA CONTINUA FORA DAQUI, e aqui isso é mais forte que no
+   * chamado de suporte: o que a pessoa digita para a assistente pode ser
+   * qualquer coisa, inclusive dado clínico que ferramenta nenhuma devolveria
+   * (invariante 5). Estes dois campos são id, e só.
+   */
+  "threadId",
+  "messageId",
+  /**
+   * Quantas iterações de ferramenta o turno gastou, e se ele parou no meio
+   * (D120 / AC-4.2.6). Metadado operacional puro — é o que responde "este turno
+   * ficou caro?" e "o usuário viu resposta pela metade?" sem abrir a conversa.
+   */
+  "passos",
+  "incompleta",
+  /**
+   * A ASSINATURA ICP-BRASIL — as quatro chaves do log de reconciliação
+   * (achado N1 do gate `verificar-seguranca:full`, sprint 4 da
+   * `SPEC-ICP-CERTILLION`; decisão do dono em 29/08/2026).
+   *
+   * ☠️ POR QUE ELAS PRECISAM SAIR COM VALOR: quando a Certillion cobra e
+   * nenhuma das duas escritas do `transactionId` consegue gravá-lo
+   * (`SignatureProofLostError`), o log do servidor é **o único fio para
+   * reconciliar contra a fatura** — está escrito assim no docblock da própria
+   * exceção. Saindo `[removido]`, a linha existe e não responde a própria
+   * pergunta: sabe-se que houve cobrança perdida e não QUAL. É a mesma classe
+   * do `stripeSubId` logo acima, com dinheiro irreversível do outro lado (não
+   * há sandbox na Certillion, R2; o PDF assinado não se reescreve, invariante
+   * 6, nem se apaga, invariante 4).
+   *
+   * Por que cada uma é segura, uma a uma:
+   *
+   *   `transactionId` — identificador OPACO devolvido pelo provedor. Não é
+   *     nosso, não deriva de pessoa nenhuma e não significa nada fora da conta
+   *     da Certillion. Mesma natureza de `sub_…`/`cus_…` do Stripe.
+   *   `tentativaId`   — o `id` (cuid) da linha de `SignatureAttempt`. Opaco,
+   *     como `entryId` e `documentId`, que já estão aqui.
+   *   `targetKind`    — a palavra `DOCUMENT` ou `PRONTUARIO`. Enum fechado de
+   *     duas palavras fixas; não carrega valor de campo nenhum.
+   *   `targetId`      — o id do alvo, que é o `entryId` ou o `documentId` —
+   *     os dois JÁ nesta lista, com o mesmo valor, sob outro nome. Barrá-lo
+   *     aqui não protegeria nada que os irmãos não entreguem.
+   *
+   * ⛔ O que continua fora, e de propósito: nome de paciente, `content`,
+   * `contentHash` do prontuário, `sourceSha256`, credencial e o corpo do erro
+   * do provedor (regra permanente do `AGENTS.md`, B373/B441).
+   *
+   * ⚠️ FURO DECLARADO: allowlist não é passe livre — o valor ainda passa por
+   * `scrubText`. Um `transactionId` que por acaso tenha a forma de 26
+   * caracteres do alfabeto Crockford sairia como `[protocolo]`. Não observei
+   * essa forma (o mock emite `mock-tx-<uuid>` e a do fornecedor não foi
+   * medida); fica registrado em vez de suposto.
+   */
+  "transactionId",
+  "tentativaId",
+  "targetKind",
+  "targetId",
   "requestId",
   "traceId",
   // Metadado operacional.
@@ -129,6 +190,33 @@ export const SAFE_CONTEXT_KEYS = new Set([
  * primeiro, senão um padrão largo come o começo de outro.
  */
 const PATTERNS: { re: RegExp; label: string }[] = [
+  /*
+   * ☠️ O PROTOCOLO DE VERIFICAÇÃO DE DOCUMENTO — B430, e ele nasce AQUI e não no
+   * `stripQuery` por uma razão medida.
+   *
+   * O gate `verificar-seguranca:full` mediu, corrigindo o próprio número duas
+   * vezes (2 → 4 → 12): o protocolo saía inteiro por **12 canais** do Sentry.
+   * Só quatro deles (`request.url`, `referer`, `url.full`, `http.target`) passam
+   * pelo `stripQuery`; os outros oito — `transaction`, `span.description`,
+   * `next.route`, `exception.value`, dois `breadcrumbs`, `message` e `tags` —
+   * passam DIRETO por `scrubText`. Uma regra escrita só no `stripQuery` deixaria
+   * oito portas abertas.
+   *
+   * 🔴 Por que isso é grave o bastante para o dono ter mandado bloquear o
+   * go-live: a rota `/verificar/{protocolo}` é PÚBLICA e ANÔNIMA, e a única
+   * defesa dela é a POSSE do protocolo — o próprio `withVerificationProtocol`
+   * diz "é a entropia ou nada", porque rate limit em memória não vale em
+   * serverless. Quem abre a URL vazada vê tipo do documento, iniciais do
+   * paciente, médico com CRM/UF e data, sobre pessoa identificável.
+   *
+   * ⚠️ A MESMA porta existe no `/p/{token}` e este padrão NÃO a fecha — aquele
+   * token tem outra forma. Fica registrado; o conserto é irmão, não o mesmo.
+   *
+   * A forma casada é a do `generateVerificationProtocol`: 26 caracteres do
+   * alfabeto Crockford (base32 sem I, L, O, U). O `(?![A-Z0-9])` no fim evita
+   * cortar ao meio um hash maior que passe por perto.
+   */
+  { re: /\b[0-9ABCDEFGHJKMNPQRSTVWXYZ]{26}(?![0-9A-Z])/g, label: "[protocolo]" },
   // URL de conexão com credencial (postgres://user:senha@host/db). Vaza
   // inteira em erro de rede do Prisma.
   { re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@[^\s]+/gi, label: "[url-com-credencial]" },
@@ -237,4 +325,101 @@ export function scrubError(error: unknown): {
     out.cause = truncate(scrubText(`${error.cause.name}: ${error.cause.message}`));
   }
   return out;
+}
+
+/* ── O erro que atravessa para um TERCEIRO ────────────────────────────── */
+
+/**
+ * Códigos de erro são enums curtos e sem espaço: `P2002` (Prisma), `ENOTFOUND`
+ * (Node), `storage.failed` (nosso), `resource_missing` (Stripe). A forma é o
+ * filtro — prosa não passa por aqui, e é prosa que carrega dado de gente.
+ */
+const CODIGO_DE_ERRO = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+/** Quantos elos de `cause` entram no resumo. Além disso é ruído. */
+const MAX_ELOS = 4;
+
+function codigoDe(error: Error): string | undefined {
+  const bruto = (error as { code?: unknown }).code;
+  return typeof bruto === "string" && CODIGO_DE_ERRO.test(bruto) ? bruto : undefined;
+}
+
+/** `Classe(codigo) < Classe(codigo) < …` — a cadeia inteira, sem uma palavra de prosa. */
+function cadeiaDeClasses(error: unknown): string {
+  const elos: string[] = [];
+  let atual: unknown = error;
+  while (atual instanceof Error && elos.length < MAX_ELOS) {
+    const codigo = codigoDe(atual);
+    elos.push(codigo ? `${atual.name}(${codigo})` : atual.name);
+    atual = atual.cause;
+  }
+  if (atual instanceof Error) elos.push("…");
+  return elos.length > 0 ? elos.join(" < ") : "NaoErro";
+}
+
+/**
+ * Só os quadros `at …` do stack. A LINHA DE CABEÇALHO É A MENSAGEM — e num erro
+ * do Prisma ela tem dezenas de linhas com o bloco `data` inteiro dentro.
+ */
+function quadrosDoStack(error: Error, cabecalho: string): string | undefined {
+  if (typeof error.stack !== "string") return undefined;
+  const quadros = error.stack
+    .split("\n")
+    .filter((linha) => /^\s*at\s/.test(linha))
+    .map((linha) => scrubText(linha));
+  return quadros.length > 0 ? [cabecalho, ...quadros].join("\n") : undefined;
+}
+
+/**
+ * REDUZ um erro ao que pode atravessar a fronteira do processo rumo a um
+ * provedor de TERCEIRO (o Sentry). Devolve um `Error` novo — o original nunca é
+ * mutado, porque quem chamou ainda precisa dele para o log e para o fluxo.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ POR QUE ISTO É ALLOWLIST, E NÃO "VARRE A MENSAGEM"
+ *
+ * Achado **V2** do gate `verificar-seguranca:full` (4ª rodada), medido no
+ * envelope real: um `PrismaClientValidationError` ecoa o bloco `data` inteiro
+ * dentro da própria mensagem, e ali estava
+ * `title: "Receita de <NOME COMPLETO DO PACIENTE>"`. O `scrubText` varreu e o
+ * nome sobreviveu — porque **não existe padrão para nome de pessoa**, e isso
+ * está declarado logo acima, no comentário de `PATTERNS`. A defesa do projeto
+ * contra nome é a allowlist do `scrubContext`, que não alcança texto livre.
+ *
+ * Então a regra não pode ser "tire o que reconhecemos como perigoso". É a
+ * mesma postura do `scrubContext`, aplicada ao objeto de erro:
+ *
+ *   **só atravessa o que o PRODUTO escreveu.** A classe (`name`), o `code`
+ *   quando ele tem forma de código, os quadros do `stack` — e a `descricao`,
+ *   que é a frase escrita à mão no call-site. A mensagem do erro NÃO
+ *   atravessa: ela é texto livre de terceiro, e é onde o Prisma ecoa a linha,
+ *   o driver do S3 ecoa o host e o Stripe ecoa o objeto.
+ *
+ * ⚠️ E O `stack` ENTRA SÓ PELOS QUADROS. `err.stack` começa por
+ * `${name}: ${message}` — manter o stack inteiro devolveria pela janela a
+ * mensagem que a porta acabou de recusar.
+ *
+ * ⚠️ A cadeia de `cause` vira TEXTO (`Classe < Classe`) em vez de virar objeto:
+ * o SDK do Sentry percorre `cause` e envia cada elo como exceção ligada, então
+ * um `cause` preservado reabriria a porta um nível abaixo.
+ *
+ * 🔴 O DIAGNÓSTICO NÃO SE PERDE, e é a metade que costuma sumir junto: quem
+ * chama registra o erro ORIGINAL no log do servidor antes disto. São duas
+ * fronteiras diferentes — o stdout é nossa infraestrutura, o Sentry é um
+ * terceiro — e é de propósito que elas tenham políticas diferentes.
+ *
+ * @param error   O erro cru, como o `catch` o pegou.
+ * @param descricao A frase escrita no call-site. É nossa por construção; ainda
+ *                  assim passa pelo `scrubText`, porque nada impede alguém de
+ *                  interpolar um campo nela.
+ */
+export function safeErrorForTransport(error: unknown, descricao: string): Error {
+  const resumo = truncate(scrubText(`${descricao} [${cadeiaDeClasses(error)}]`));
+  const saneado = new Error(resumo);
+  saneado.name = error instanceof Error ? error.name : "NaoErro";
+  if (error instanceof Error) {
+    const quadros = quadrosDoStack(error, `${saneado.name}: ${resumo}`);
+    if (quadros) saneado.stack = quadros;
+  }
+  return saneado;
 }

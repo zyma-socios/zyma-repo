@@ -6,10 +6,12 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Lock, PenLine } from "lucide-react";
 import { toast } from "sonner";
+import { ALTERACAO_SEM_CONFIRMACAO } from "@repo/contracts";
 import { Button } from "@repo/ui/button";
 import { Card } from "@repo/ui/card";
 import { Label } from "@repo/ui/label";
 import { Textarea } from "@repo/ui/textarea";
+import { chamarAction } from "@/lib/chamar-action";
 import { addAddendum } from "@/lib/actions/prontuario";
 import { InfoHint } from "@/components/dashboard/info-hint";
 
@@ -46,12 +48,42 @@ export function AddendumPanel({
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
 
+  /**
+   * ☠️ ADENDO É APPEND, E O ARTEFATO DUPLICADO NÃO TEM VOLTA. **B446**, fatia 4b.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * O QUE MUDOU: a chamada passa pelo `chamarAction`, que **nunca rejeita**. Sem
+   * ele, a promessa rejeitada deixava o médico sem toast nenhum e com o botão
+   * preso — e este é o call-site em que a conclusão errada custa mais caro.
+   *
+   * 🔴 **CLASSE DE ESCRITA, sem atenuante nenhum.** `addAddendum` faz
+   * `prontuarioAddendum.create` **incondicional** (não há checagem de "já
+   * existe") mais uma linha de `AuditLog`. Repetir escreve o **segundo adendo**
+   * num registro que este próprio painel anuncia como permanente — *"não pode
+   * ser editado nem apagado depois de registrado"* — e que a CFM manda guardar.
+   * Por isso a frase não afirma falha e não manda repetir: manda CONFERIR.
+   *
+   * ✅ **E aqui a instrução é executável de verdade**, ao contrário do furo
+   * declarado da anamnese: a lista de adendos logo acima é renderizada direto da
+   * prop `addenda`, que vem do servidor. O `router.refresh()` traz a lista nova,
+   * e um adendo que tenha sido gravado APARECE nela antes do segundo clique.
+   *
+   * ⚠️ O formulário fica **ABERTO** na rejeição, de propósito: o texto digitado é
+   * trabalho do médico e o desfecho é incerto. Fechá-lo custaria o texto sem
+   * ganho nenhum — é a mesma escolha do `generate()` em `documents-panel.tsx`.
+   */
   async function submit() {
     const trimmed = text.trim();
     if (trimmed.length < 10) return;
     setPending(true);
-    const res = await addAddendum({ entryId, text: trimmed });
+    const res = await chamarAction(() => addAddendum({ entryId, text: trimmed }), {
+      semResposta: ALTERACAO_SEM_CONFIRMACAO,
+      rotulo: "registrar-adendo",
+      executarGesto: () => router.refresh(),
+    });
     setPending(false);
+    /* `null` quer dizer *o médico já foi avisado pelo helper*. */
+    if (!res) return;
     if (!res.ok) {
       toast.error(res.error);
       return;

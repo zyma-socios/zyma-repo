@@ -47,6 +47,8 @@ import {
 import { InfoHint } from "@/components/dashboard/info-hint";
 import { ManagementPanel } from "./management-panel";
 import { MetricCard, MetricGrid } from "@/components/dashboard/metric-card";
+import { AskAboutButton } from "@/components/assistant/ask-about-button";
+import { mesInteiro, nomeDoMes } from "@/lib/periodo-do-mes";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import {
   closePayout,
@@ -108,6 +110,19 @@ export function FinanceTabs({
   /** Paginação do ledger. `total` é do FILTRO inteiro, não da página. */
   ledger: { page: number; totalPages: number; total: number };
 }) {
+  /*
+   * ⚠️ `null` QUANDO O PERÍODO ESCOLHIDO NÃO É UM MÊS INTEIRO, e aí o botão do
+   * assistente não aparece naquele cartão.
+   *
+   * A superfície `financeiro.resumo` fala em MÊS (`YYYY-MM`), e o filtro desta
+   * tela é um intervalo livre. Mandar `deISO.slice(0,7)` de um intervalo que
+   * atravessa meses faria a assistente explicar uma janela DIFERENTE da que o
+   * cartão mostra, com as duas parecendo concordar. Botão ausente é melhor que
+   * botão que responde sobre outro período: o segundo é uma discordância
+   * silenciosa entre a tela e a resposta, que é a classe de defeito mais cara
+   * desta base. Intervalo livre fica como lacuna declarada da SPEC.
+   */
+  const mesDoPeriodo = mesInteiro(periodo.deISO, periodo.ateISO);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -620,6 +635,22 @@ export function FinanceTabs({
                     está agendado para entrar aparece na aba A receber, que é
                     previsto: são coisas diferentes e não se somam.
                   </InfoHint>
+                }
+                /*
+                 * ☠️ O CARTÃO DO ENTREGÁVEL DO SPRINT 6. Repare no que NÃO vai
+                 * no clique: `overview.recebidoCents` está bem aqui, na mesma
+                 * função, e mesmo assim não entra no payload. Vai `{ periodo }`,
+                 * e o servidor soma de novo sob o RBAC de quem clicou (D108).
+                 */
+                acao={
+                  mesDoPeriodo && (
+                    <AskAboutButton
+                      superficie="financeiro.resumo"
+                      params={{ periodo: mesDoPeriodo }}
+                      pergunta={`O que explica o resultado de ${nomeDoMes(mesDoPeriodo)}?`}
+                      rotulo={`Pedir ajuda com a receita de ${nomeDoMes(mesDoPeriodo)}`}
+                    />
+                  )
                 }
               />
               <MetricCard

@@ -9,6 +9,7 @@ import {
 } from "@repo/contracts";
 import type { AssistantPort, AssistantTurnRequest } from "../ports/assistant";
 import { AssistantError } from "../errors";
+import { ehContextoEstourado } from "../assistant/contexto-estourado";
 import { serializeToolResult, validateToolCall } from "../assistant/tool-call";
 
 /**
@@ -69,6 +70,40 @@ export class AnthropicAssistantAdapter implements AssistantPort {
     });
     this.model = options.model ?? process.env.ASSISTANT_ANTHROPIC_MODEL ?? ANTHROPIC_ASSISTANT_DEFAULT_MODEL;
     this.maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+  }
+
+  /**
+   * Quantos tokens de ENTRADA esta requisição custaria — sem gerar resposta e
+   * SEM COBRAR (AC-8.1.2).
+   *
+   * ☠️ EXISTE PARA QUE O PISO DA D107 SEJA MEDIDO PELO CONTADOR DO PROVEDOR, e
+   * não estimado. O piso de 4.096 tokens não é escolha nossa: é a régua de
+   * cache do `claude-haiku-4-5`, e **abaixo dela o cache não acontece e não dá
+   * erro** — `cache_creation_input_tokens` volta 0, a resposta vem certa, e
+   * ninguém investiga. Um número estimado aqui não distinguiria "passou raspando"
+   * de "não passou".
+   *
+   * ⚠️ MONTA O CORPO PELO MESMO CAMINHO DO `callOnce` — `systemBlocks` e
+   * `toAnthropicTool`, no mesmo cliente e no mesmo modelo. Uma segunda montagem
+   * escrita à parte mediria uma requisição que ninguém envia, que é a classe de
+   * erro dominante nesta base.
+   *
+   * ⛔ `count_tokens` é gratuito na Anthropic. Se um dia deixar de ser, este
+   * docblock é o lugar onde a mudança tem de ser anotada — há script de gate
+   * chamando isto em laço.
+   */
+  async contarTokensDeEntrada(request: AssistantTurnRequest): Promise<number> {
+    try {
+      const r = await this.client.messages.countTokens({
+        model: this.model,
+        system: systemBlocks(request.system),
+        tools: request.tools.map(toAnthropicTool),
+        messages: toAnthropicMessages(request.messages),
+      });
+      return r.input_tokens;
+    } catch (error) {
+      throw toAssistantError(error);
+    }
   }
 
   async converse(request: AssistantTurnRequest): Promise<AssistantTurn> {
@@ -132,9 +167,31 @@ export class AnthropicAssistantAdapter implements AssistantPort {
         provider: "anthropic",
         model: this.model,
         inputTokens: message.usage.input_tokens,
+        /*
+         * ☠️ NÃO SOMAR NADA AQUI — a polaridade é OPOSTA à do Gemini (B389).
+         *
+         * `output_tokens` da Anthropic já é o total INCLUSIVO e autoritativo
+         * para cobrança: o raciocínio está DENTRO dele. O `.d.ts` instalado
+         * (`@anthropic-ai/sdk@0.104.2`, `resources/messages/messages.d.ts`,
+         * `OutputTokensDetails`) diz literalmente que
+         * `output_tokens - thinking_tokens` aproxima a saída não-raciocínio.
+         * No `gemini-assistant.ts` é preciso SOMAR; aqui, somar contaria duas
+         * vezes. Os dois arquivos chegam ao mesmo significado por caminhos
+         * inversos, e isso está escrito nos dois de propósito.
+         */
         outputTokens: message.usage.output_tokens,
         cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
         cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+        /*
+         * O que faltava deste lado é só a DISCRIMINAÇÃO, não o custo (B389): sem
+         * ela o relatório do assistente ficaria MEIO CEGO — respondendo "quanto
+         * custou" e não "quanto disso foi pensamento", que é a pergunta que
+         * decide trocar de modelo. `output_tokens_details` é nulável no SDK;
+         * ausente continua ausente, e não vira zero.
+         */
+        ...(message.usage.output_tokens_details
+          ? { thinkingTokens: message.usage.output_tokens_details.thinking_tokens }
+          : {}),
       },
     };
   }
@@ -173,9 +230,46 @@ export function toAnthropicTool(tool: ToolDefinition): Anthropic.Messages.Tool {
     input_schema: toStrictJsonSchema(
       z.toJSONSchema(tool.input),
     ) as Anthropic.Messages.Tool.InputSchema,
-    // Garante validação de nome e de entrada no lado do provedor. É o que torna
-    // `nullable` obrigatório no catálogo: `required` precisa listar tudo.
-    strict: true,
+    /*
+     * ☠️ `strict` SÓ NAS DE LEITURA — D157, e a razão foi MEDIDA contra a API,
+     * não deduzida (B421).
+     *
+     * Com `strict: true` em todas as 17 ferramentas do papel ADMIN, a Anthropic
+     * recusa a requisição inteira:
+     *
+     *     HTTP 400 · invalid_request_error · "Schema is too complex."
+     *
+     * Medido em 24/08/2026 contra `claude-haiku-4-5`: 0 ferramentas ✅ · 10 (só
+     * leitura) ✅ · 14 ✅ · **15, 16 e 17 ⛔**. Não é contagem — 15 passam se
+     * forem outras 15. É orçamento de COMPLEXIDADE agregada, e as duas maiores
+     * (`agendar_consulta`, `cadastrar_paciente`) sozinhas já decidem: tirar
+     * qualquer uma das duas faz as outras 16 passarem. ⚠️ E não é limite do
+     * Haiku: o `claude-sonnet-4-5` recusa o mesmo payload.
+     *
+     * ⛔ **O EFEITO EM PRODUÇÃO SERIA TOTAL PARA GESTÃO**: `buildRegistry`
+     * entrega 17 ferramentas a `ADMIN` e a `ADMIN,MEDICO` — toda mensagem
+     * desses dois papéis viraria 400 no modelo pago. `MEDICO` (12) e
+     * `SECRETARIA` (10) passariam. Um rollout por clínica acertaria umas e
+     * quebraria outras conforme o cargo de quem perguntasse.
+     *
+     * ✅ **Por que a escrita pode abrir mão disto, e a leitura não**: ferramenta
+     * de escrita NÃO EXECUTA quando o modelo a chama — ela vira `AssistantProposal`
+     * e espera clique humano (D104) —, e o argumento é REVALIDADO contra o Zod do
+     * catálogo em `validateToolCall` antes de sair do adapter (AC-1.3.4). O
+     * `strict` ali era defesa em profundidade, não a única parede. Nas de leitura
+     * ele fica, porque são elas que rodam sozinhas dentro do laço.
+     *
+     * ⚠️ **O que se perde, escrito para ninguém redescobrir**: sem `strict` o
+     * provedor pode devolver um argumento fora do schema, e a recusa passa a
+     * acontecer do NOSSO lado — vira `erro de ferramenta` para o modelo em vez
+     * de nunca ter sido gerado. Custa uma iteração do laço quando acontece.
+     *
+     * ⚠️ **Gatilho de reabertura**: se o catálogo de leitura crescer, este mesmo
+     * teto volta a morder — agora pelas 10 de leitura. A trava que mede isso é
+     * `anthropic-limite-de-schema.test.ts`, e ela conta o orçamento em vez de
+     * confiar neste comentário.
+     */
+    ...(tool.risco === "leitura" ? { strict: true } : {}),
   };
 }
 
@@ -203,13 +297,47 @@ export function toAnthropicMessages(
       // Bloco de texto vazio é recusado pela API — o turno que só chamou
       // ferramenta não tem texto, e isso é normal.
       if (message.content.trim()) content.push({ type: "text", text: message.content });
+      /*
+       * ☠️ CHAMADA REJEITADA TAMBÉM VIRA BLOCO — e o `continue` que estava aqui
+       * MATAVA A CONVERSA (B411).
+       *
+       * Quando o adapter reprova os argumentos (fora do Zod do catálogo, ou
+       * ferramenta que não existe), ele marca `call.error` — e o LAÇO EXECUTA
+       * ASSIM MESMO, devolvendo o erro ao modelo para ele corrigir. É o
+       * AC-1.3.4, e é o desenho certo.
+       *
+       * Só que pular o bloco aqui quebrava o protocolo: o `tool_result` daquela
+       * chamada ia junto, sem o `tool_use` correspondente, e a API recusa a
+       * conversa inteira:
+       *
+       *   400 · "unexpected `tool_use_id` found in `tool_result` blocks. Each
+       *   `tool_result` block must have a corresponding `tool_use` block in the
+       *   previous message."
+       *
+       * ⚠️ E o efeito era pior do que parece: com a trava de servidor da 4.4, o
+       * turno que pede ferramenta não tem TEXTO — então, com o único bloco
+       * pulado, a mensagem do assistente ficava VAZIA e sumia inteira. O request
+       * saía com três `user` seguidos e nenhum `assistant`. Medido: a pergunta
+       * "Como está o mês?" morria SEMPRE, nos dois cargos que a fazem, enquanto
+       * "Como está o financeiro da semana?" — mesma ferramenta, outro formato de
+       * período — passava. O que separava as duas era a validação do argumento.
+       *
+       * ⛔ Não filtre esta lista. O que o modelo pediu tem de aparecer no
+       * histórico exatamente como ele pediu, senão o resultado que volta não
+       * tem a quem pertencer.
+       */
       for (const call of message.toolCalls ?? []) {
-        if (call.error) continue;
         content.push({
           type: "tool_use",
           id: call.id,
           name: call.name,
-          input: call.args as Record<string, unknown>,
+          /* `input` tem de ser objeto. Argumento reprovado pode ser qualquer
+             coisa — string, número, `null` —, e mandá-lo cru trocaria um 400
+             por outro. */
+          input:
+            call.args && typeof call.args === "object" && !Array.isArray(call.args)
+              ? (call.args as Record<string, unknown>)
+              : {},
         });
       }
       if (content.length > 0) out.push({ role: "assistant", content });
@@ -269,6 +397,43 @@ function toAssistantError(error: unknown): AssistantError {
         cause: error,
       });
     }
+    /*
+     * ☠️ ESTE PAYLOAD É GRANDE DEMAIS ≠ O PROVEDOR CAIU (`P6`, decidido pelo dono
+     * em 20/08/2026). Os dois chegam como 400 e o `type` é `invalid_request_error`
+     * nos dois — o único sinal é a FRASE.
+     *
+     * ⚠️ INSPECIONAR NÃO É PROPAGAR. `ehContextoEstourado` lê a mensagem para
+     * decidir uma classe e o texto morre lá dentro; nada dele entra na mensagem,
+     * no `cause`, no log ou no Sentry. A regra que continua valendo, inteira, é a
+     * do parágrafo abaixo.
+     */
+    if (ehContextoEstourado(error.message)) {
+      return new AssistantError(
+        "context_too_long",
+        "A conversa ficou longa demais para o provedor.",
+      );
+    }
+    /*
+     * ☠️ 400 É PERMANENTE ATÉ PROVA EM CONTRÁRIO (D158) — a inversão do default.
+     *
+     * Até 24/08/2026 todo 400 que não casasse as frases de contexto caía no
+     * `unavailable` de baixo, que significa "tente de novo". A B421 mostrou o
+     * custo disso: `"Schema is too complex."` é um 400 que **nenhuma tentativa
+     * conserta**, e o produto convidava a pessoa a insistir para sempre.
+     *
+     * ⚠️ Perseguir frase por frase não escala — ninguém enumera de antemão o que
+     * um provedor vai inventar. O STATUS, sim: `400` quer dizer "seu pedido está
+     * errado". A exceção conhecida (`context_too_long`) fica ACIMA desta linha,
+     * porque ela é a única com conserto automático.
+     *
+     * ⛔ E `401` continua caindo no `unavailable` de baixo, **de propósito**:
+     * chave ruim num provedor é o caso em que cair para o segundo É a coisa
+     * certa, porque lá a chave é outra.
+     */
+    if (error.status === 400) {
+      return new AssistantError("pedido_invalido", "Anthropic HTTP 400.");
+    }
+
     /*
      * ☠️ Nem a mensagem NEM o `cause` (invariante 5). A mensagem de um 400 da
      * Anthropic pode citar o conteúdo do request, e o assistente trafega nome de

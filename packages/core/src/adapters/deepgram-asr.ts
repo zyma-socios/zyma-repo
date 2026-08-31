@@ -39,10 +39,33 @@ export interface DeepgramASROptions {
  * Subir o teto compra folga para consulta longa e paga com o retry justamente no
  * caso mais lento. Ficou em 90 para o retry valer em todas as falhas.
  *
- * ⚠️ ESTE NÚMERO NÃO FOI MEDIDO EM PRODUÇÃO. É escolha informada, não observação:
- * ninguém cronometrou uma transcrição real de 30-40 min. Se o número real passar
- * de 90s, consultas longas passam a FALHAR onde antes só demoravam — e o conserto
- * é subir esta constante, aceitando a troca descrita acima.
+ * ────────────────────────────────────────────────────────────────────────────
+ * ✅ MEDIDO EM 21/08/2026 — a dívida da B363 acabou, e a folga é enorme
+ *
+ * Este parágrafo dizia *"ESTE NÚMERO NÃO FOI MEDIDO EM PRODUÇÃO … ninguém
+ * cronometrou uma transcrição real de 30-40 min"*. Alguém cronometrou. **Duas
+ * chamadas REAIS ao Deepgram** (`nova-3`, `smart_format`, `pt`), com áudios de
+ * domínio público (LibriVox) e arquivos DIFERENTES, para o segundo não medir
+ * cache do primeiro:
+ *
+ *   31,3 min de áudio → **3,8 s** de parede · razão **0,002×** · confiança 0,999
+ *   20,3 min de áudio → **3,4 s** de parede · razão **0,003×** · confiança 0,998
+ *
+ * Ou seja: o Deepgram devolve ~**500× mais rápido que o tempo real**, e uma
+ * consulta de 31 min consome **4% do teto de 90 s**. A folga é de ~24×.
+ *
+ * ⚠️ **O que estes números NÃO provam**, e é honesto listar: (a) são DOIS pontos,
+ * num instante, com o provedor descansado — não uma distribuição sob carga;
+ * (b) o áudio é audiolivro limpo, de um locutor, e uma consulta real tem dois
+ * falantes e ruído (o tempo de processamento acompanha a DURAÇÃO, não a
+ * qualidade, mas isso é inferência e não medição); (c) a medição usou
+ * `transcribeFile` (upload daqui) e a produção usa `transcribeUrl` (o Deepgram
+ * busca do S3) — o caminho real **não** paga o upload, então o medido é TETO.
+ *
+ * ✅ **A conclusão que sobrevive a todas as ressalvas**: para o valor 90 virar
+ * apertado, o Deepgram teria de ficar **~24× mais lento** que o medido. O
+ * cenário que a B363 temia — *"consulta longa passa a FALHAR onde antes só
+ * demorava"* — **não se sustenta neste número**. O 90 fica, agora por medição.
  *
  * ✅ Recalibrar custa UMA LINHA e nenhum teste: o teste do adapter afirma que o
  * teto EXISTE e é finito, **nunca o valor**. Isso foi exercido de verdade — o

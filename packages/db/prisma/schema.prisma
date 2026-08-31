@@ -37,6 +37,11 @@ model user {
 
   // additionalField (Better Auth): registro profissional do médico.
   crm                  String?
+  // additionalField (Better Auth): UF do CRM (sprint 3 da SPEC-ICP-CERTILLION).
+  // Impressa no bloco de identificacao do PDF e exibida na rota publica de
+  // verificacao. NASCE NULA para toda a base existente — sem UF, o PDF imprime
+  // so o CRM e a emissao NAO e bloqueada (AC-3.2.4).
+  crmUf                String?
   // additionalField (Better Auth): versão dos termos marcada no signup —
   // transporte para o hook que grava TermsAcceptance (evidência completa lá).
   acceptedTermsVersion String?
@@ -413,6 +418,45 @@ model Document {
   signatureId     String?
   signedAt        DateTime?
   signedBy        String? // → user.id (médico signatário)
+  /// Qual adapter produziu esta assinatura: `mock` | `certillion`.
+  ///
+  /// Nasce no sprint 2 (feature 2.1) e não no 4 porque é a 2.2 que precisa
+  /// LER o campo. Sem ele, documento assinado pelo mock no beta passaria a
+  /// parecer válido no instante em que o fornecedor real fosse ligado — a
+  /// tarja "SEM VALIDADE" é do PDF, mas o badge da lista lê o banco.
+  /// Nulo em documento anterior a esta migration (lacuna L3).
+  signatureAdapter String?
+
+  /// Protocolo PUBLICO de verificacao (sprint 3 da SPEC-ICP-CERTILLION).
+  ///
+  /// E o que o farmaceutico escaneia: vai impresso no rodape e dentro do QR do
+  /// PDF, e destranca UMA linha desta tabela pela policy `public_verification_lookup`
+  /// (GUC `app.verification_protocol`), sem sessao e sem tenant.
+  ///
+  /// 🔴 Ele E o segredo: a defesa contra enumeracao e a ENTROPIA (>=128 bits,
+  /// aleatorio, nao sequencial, nao derivado do id), porque rate limit em memoria
+  /// nao vale entre instancias serverless. Ver `generateVerificationProtocol`.
+  ///
+  /// Nulo em documento anterior a esta migration — e por D56 continua nulo: nao
+  /// ha backfill, porque regerar exigiria RE-ASSINAR (cobranca nova) e o PDF
+  /// assinado e imutavel (invariante 6). Protocolo nulo => a rota da 404, e isso
+  /// NAO e bug.
+  verificationProtocol String? @unique
+
+  /// Iniciais do paciente, congeladas na emissao (D66).
+  ///
+  /// Existe porque a rota anonima NAO alcanca `Patient`: aquela tabela esta sob
+  /// `tenant_isolation` com FORCE RLS e a consulta publica so carrega o GUC do
+  /// protocolo — ela devolveria zero linhas. Desnormalizar mantem o raio da rota
+  /// mais exposta da SPEC preso a esta tabela.
+  ///
+  /// ⚠️ Congelar e proposital: a pagina publica precisa concordar com o PAPEL na
+  /// mao do farmaceutico, mesmo que o cadastro do paciente mude depois.
+  /// ⛔ NAO derivar de `title`: ele e texto de PRODUTO ("Receita de <nome>") e
+  /// decidir por parsing sobre copy quebra em silencio (regra permanente do
+  /// AGENTS.md). E `title` carrega o nome COMPLETO na mesma linha que o
+  /// protocolo destranca — a rota publica seleciona campo a campo.
+  patientInitials String?
 
   @@index([tenantId])
   @@index([tenantId, patientId])
@@ -575,9 +619,27 @@ model SignatureSession {
   id         String    @id @default(cuid())
   tenantId   String // → organization.id (RLS)
   userId     String // → user.id (médico)
-  provider   String // PscProvider (BIRDID | VIDAAS | ...)
+  provider   String // identificador do PSC (VIDAAS | SAFEID | ...) — lista ABERTA, vem de /psc-info
   status     String    @default("PENDENTE") // PENDENTE | ATIVA | EXPIRADA
   state      String? // anti-CSRF do fluxo de autorização
+  /// `code_verifier` do par PKCE (S256), de USO ÚNICO.
+  ///
+  /// Nasce junto com o `state` em `startSignatureAuth` e é apagado no mesmo
+  /// `update` que anula o `state`, no callback. Precisa persistir porque o
+  /// desafio vai ao PSC no `/authorize` e o verifier só é apresentado no
+  /// `/token`, uma viagem de navegador depois — sem coluna, o `/token`
+  /// responderia `invalid_grant` DEPOIS de o médico já ter autenticado.
+  codeVerifier String?
+  /// Duração PEDIDA ao PSC, em segundos (`SIGNATURE_SESSION_OPTIONS`).
+  /// Guardada para diagnóstico: é o que explica um `grantedSec` menor.
+  lifetimeSec  Int?
+  /// Duração CONCEDIDA pelo PSC (`expires_in` do `/token`), em segundos.
+  ///
+  /// 🔴 É ESTA que manda (regra R6 do fornecedor), nunca a pedida. O SerproID
+  /// entrega 15 min por padrão e o RemoteID admite até 24 h — anunciar a
+  /// pedida faria a tela prometer "conectado até as 20h" numa sessão que
+  /// morre às 9h15, e o médico descobriria no meio de uma lista.
+  grantedSec   Int?
   /// Path interno de retorno pós-callback (query `from` validada).
   returnTo   String?
   credential Json?
@@ -587,6 +649,129 @@ model SignatureSession {
 
   @@index([tenantId, userId])
   @@index([state])
+  /// 🔴 GARANTIA QUE NÃO APARECE AQUI: existe um índice ÚNICO PARCIAL
+  /// (`signature_session_uma_ativa_por_medico`) impondo UMA sessão `ATIVA` por
+  /// médico — `UNIQUE (tenantId, userId) WHERE status = 'ATIVA'`.
+  ///
+  /// ⚠️ Índice parcial não é expressável no schema do Prisma, então ele mora só
+  /// na migration `20260826120000_signature_session_uma_ativa_por_medico` —
+  /// mesma disciplina do `EXCLUDE` de `appointment_no_overlap`. **Leia aquele
+  /// arquivo antes de mexer neste model**: um `@@unique` aqui geraria um índice
+  /// TOTAL e proibiria as linhas `EXPIRADA`, que existem de propósito.
+  ///
+  /// Origem: achado D1 do delta do gate `verificar-seguranca:full` — sob
+  /// READ COMMITTED, duas reconexões simultâneas gravavam duas `ATIVA` com
+  /// access token e CPF, medido em 6 corridas de 6.
+}
+
+/// TENTATIVA DE ASSINATURA — a tabela que torna a retentativa segura e o
+/// consumo auditável (D52, feature 4.1 da SPEC-ICP-CERTILLION).
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// 🔴 POR QUE ELA EXISTE
+///
+/// A Certillion documenta que repetir requisição já processada gera cobrança
+/// adicional, e o OpenAPI dela NÃO expõe chave de idempotência nem webhook: a
+/// proteção é 100% do integrador (lacuna L7). Sem esta linha, uma falha no
+/// DOWNLOAD (passo 6) faz a retentativa refazer a ASSINATURA (passo 5), que já
+/// foi cobrada — e não existe sandbox: toda assinatura é real e cobrada (R2).
+///
+/// A âncora da idempotência é o `sourceSha256`: o hash do PDF EXATO que foi
+/// enviado. Conteúdo diferente é OUTRA tentativa, e deve ser — é outro
+/// documento. Conteúdo igual reaproveita a linha e retoma do passo que já tem
+/// identificador gravado.
+///
+/// ⚠️ NÃO HÁ RELAÇÃO (nem FK) para `Document`/`ProntuarioEntry`, e é
+/// deliberado: `targetId` é POLIMÓRFICO (`targetKind` decide de qual tabela
+/// ele fala). Uma FK exigiria duas colunas nulas e uma checagem que o Prisma
+/// não expressa. A consequência boa é que a armadilha da FK cross-tenant
+/// (checagem de integridade referencial NÃO passa por RLS — ver
+/// `AssistantProposal`) não tem por onde entrar aqui: `tenantId` é coluna
+/// própria e a policy se basta.
+///
+/// É também a fonte de verdade do CONSUMO do sprint 5 — não criar tabela de
+/// contagem separada.
+model SignatureAttempt {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  userId   String // → user.id (o médico que assina; a franquia é dele, D58)
+
+  /// `DOCUMENT` | `PRONTUARIO`. Com `targetId`, endereça o alvo.
+  targetKind String
+  targetId   String
+
+  /// SHA-256 (hex) do PDF exato que foi enviado. Âncora da idempotência (D52).
+  sourceSha256 String
+
+  /// Identificador OPACO devolvido pelo upload (passo 4). Apesar do nome, não
+  /// é hash criptográfico do arquivo. Expira no servidor deles em ~48 h — o
+  /// código 712 limpa este campo e refaz SÓ o upload.
+  documentHash String?
+
+  /// 🔴 A PROVA DE QUE A ASSINATURA FOI COBRADA (passo 5). Com ele gravado,
+  /// retentar NUNCA re-assina: só baixa.
+  transactionId String?
+
+  /// 🔴 A TRAVA DO ATO COBRADO. Carimbo escrito ANTES de chamar o passo que
+  /// gasta crédito e apagado quando ele termina — enquanto estiver preenchido e
+  /// dentro do teto, outra execução do MESMO (alvo × conteúdo) é recusada em
+  /// vez de cobrar junto.
+  ///
+  /// ⚠️ Ela existe porque o `@@unique` abaixo NÃO a substitui: ele impede uma
+  /// segunda LINHA, nunca uma segunda COBRANÇA. Duas requisições simultâneas
+  /// fazem upsert na mesma linha, leem `transactionId` nulo as duas e seguem as
+  /// duas para o provedor — medido contra o Postgres em 29/08/2026: 1 linha, 2
+  /// assinaturas ICP-Brasil reais (achado F2/S1 dos gates do sprint 4).
+  ///
+  /// ⛔ O predicado que a toma admite DOIS estados livres — nulo, ou carimbo
+  /// vencido. Sem o segundo, um processo que morresse no meio (deploy, lambda
+  /// derrubada) deixaria o artefato inassinável PARA SEMPRE.
+  signingStartedAt DateTime?
+
+  /// `INICIADA` | `ASSINADA` | `BAIXADA` | `ERRO`.
+  status  String @default("INICIADA")
+  profile String // AD_RB | AD_RT | ...
+  adapter String // certillion | mock
+
+  /// Código interno do fornecedor (R13). String porque `signature.timeout` e
+  /// `301` convivem: erro NOSSO também precisa de rótulo.
+  errorCode String?
+
+  /// ⛔ O ENVELOPE do erro, NUNCA o corpo. Só `status.code`, `name`, `detail`
+  /// e o HTTP — sem PHI e sem segredo. É a mesma regra permanente que a B373
+  /// pagou: corpo de provedor pode ecoar o payload enviado.
+  errorDetail Json?
+
+  /// Transferência medida, para enxergar o excedente ANTES da fatura.
+  bytesSent     Int?
+  bytesReceived Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  /// A IDENTIDADE da tentativa, imposta pelo BANCO: um (alvo × conteúdo) tem
+  /// UMA linha, e é ela que a retomada lê para saber o que já foi pago.
+  ///
+  /// ⛔ **O QUE ELE NÃO GARANTE, e esta linha já afirmou o contrário.** Ele
+  /// barra a segunda LINHA; ele NUNCA barrou a segunda COBRANÇA. Duas
+  /// requisições concorrentes fazem `upsert` na mesma chave — o upsert não
+  /// colide, ele ATUALIZA —, as duas leem `transactionId` nulo no mesmo
+  /// instante e as duas chamam o provedor. Medido contra o Postgres em
+  /// 29/08/2026, com o repositório de produção: **1 linha, 2 assinaturas
+  /// ICP-Brasil reais** (achado F2 do gate `testar-sistema:falhas` e S1 do
+  /// `verificar-seguranca:full`, sprint 4).
+  ///
+  /// ✅ Quem garante a não-cobrança são DUAS coisas, e nenhuma delas é o
+  /// unique: `signingStartedAt` (acima) serializa as execuções concorrentes, e
+  /// `transactionId` faz a retentativa SEQUENCIAL só baixar. O unique é o que
+  /// dá a elas um endereço estável para escrever.
+  ///
+  /// ☠️ Esta correção é da classe B432/D68 — requisito literal vira crença
+  /// compartilhada. O texto antigo estava copiado no `caso_alternativo` da
+  /// feature 4.1 da SPEC, e os dois foram corrigidos juntos.
+  @@unique([tenantId, targetKind, targetId, sourceSha256])
+  @@index([tenantId, createdAt])
+  @@index([transactionId])
 }
 
 /// Link seguro de compartilhamento com o paciente (analise-compartilhamento).
@@ -651,6 +836,33 @@ model ProntuarioEntry {
   signedPdfKey String?
   signatureId  String?
   icpSignedAt  DateTime?
+  /// Qual adapter produziu esta assinatura: `mock` | `certillion`.
+  /// Mesma razão do campo homônimo em `Document` (lacuna L3).
+  ///
+  /// ⚠️ É METADADO de assinatura, não conteúdo clínico — pode entrar na
+  /// projeção `CLINICAL_ACCESS_METADATA_ONLY` sem quebrar a invariante 3.
+  /// Entrou junto com `signingStartedAt` no sprint 4 (feature 4.2), que é
+  /// exatamente o caso que este comentário previa.
+  signatureAdapter String?
+
+  /// TRAVA DA CORRIDA (lacuna L1, feature 4.2).
+  ///
+  /// Preenchido ANTES do upload do PDF ao provedor e limpo no sucesso, no erro
+  /// e no timeout. Enquanto estiver preenchido e dentro de
+  /// `SIGNATURE_TIMEOUT_MS`, `editEntryWithinWindow` recusa a edição: um PDF
+  /// em voo para o provedor atesta o conteúdo daquele instante, e deixar o
+  /// texto mudar no meio produziria assinatura sobre versão que não existe
+  /// mais.
+  ///
+  /// 🔴 PRECISA estar na projeção `CLINICAL_ACCESS_METADATA_ONLY` — é por ela
+  /// que `editEntryWithinWindow` lê a entry. Sem o campo lá, a trava não
+  /// enxerga nada. É METADADO (um carimbo de tempo de processo), não conteúdo
+  /// clínico: não revela nada sobre a saúde do paciente.
+  ///
+  /// ⚠️ Nunca é lido sozinho: `signingStartedAt` velho é entry ABANDONADA, não
+  /// entry travada. Quem decide é `travaDaAssinatura` (@repo/core), que
+  /// compara com o timeout.
+  signingStartedAt DateTime?
 
   draft ProntuarioDraft @relation(fields: [draftId], references: [id])
 
@@ -2398,4 +2610,438 @@ enum AnnouncementState {
   RASCUNHO
   PUBLICADO
   ARQUIVADO
+}
+
+/// Consumo MEDIDO de IA — uma linha por CHAMADA ao provedor (SPEC-ASSISTENTE-IA,
+/// D110/D120). APPEND-ONLY: nasce, nunca é editada nem apagada.
+///
+/// ⚠️ POR CHAMADA, não por turno. O laço de ferramenta do assistente faz várias
+/// chamadas para responder uma pergunta, e é justamente esse laço que precisa
+/// ficar visível — uma linha por turno esconderia o custo que ele produz.
+///
+/// ⚠️ NÃO CONFUNDIR COM `AiUsageEvent`/`UsageCounter`, que medem FRANQUIA (o que
+/// o cliente pode consumir, idempotente por rascunho). Esta tabela mede o que a
+/// ZYMA PAGOU ao provedor: reprocessar um rascunho não debita franquia de novo,
+/// mas gera uma segunda linha aqui, porque foi uma segunda chamada de verdade.
+/// O `kind` usa o MESMO vocabulário do `UsageCounter` de propósito, para as duas
+/// séries poderem ser postas lado a lado sem tabela de-para.
+model AiCallUsage {
+  id String @id @default(cuid())
+
+  /// → organization.id (RLS). OPCIONAL de propósito: linha de `tenantId` NULO é
+  /// chamada que não é de clínica (nenhuma hoje). O campo já nasce nulável em
+  /// vez de mentir com string vazia — string vazia entraria nas somas por tenant
+  /// como se fosse uma clínica.
+  ///
+  /// ⚠️ CONSEQUÊNCIA DA RLS: linha com `tenantId` NULO é INVISÍVEL sob a policy
+  /// (`NULL = 'x'` é NULL, nunca TRUE) e só se escreve/lê por papel com
+  /// BYPASSRLS — `zyma_admin` em produção, `neondb_owner` em dev. É o mesmo
+  /// desenho do `CompanyLedgerEntry`: o runtime da clínica não precisa saber o
+  /// total da Zyma.
+  tenantId String?
+
+  /// 'scribe' | 'ai_import' | 'assistant'. String, não enum: o vocabulário
+  /// acompanha o do `UsageCounter`, que também é String.
+  kind String
+
+  /// 'anthropic' | 'gemini' | 'deepseek' | 'stub'.
+  provider String
+
+  /// O id EXATO enviado ao provedor (ex.: `claude-sonnet-4-5-20250929`). É a
+  /// chave que casa com `AiModelPrice.model` — versão do modelo tem preço
+  /// próprio, e guardar um nome "bonito" aqui quebraria o casamento.
+  model String
+
+  /// draftId, importedRecordId ou messageId — para casar com o `AiUsageEvent` da
+  /// franquia. Nulável porque nem toda chamada tem entidade de referência.
+  refId String?
+
+  /// ⚠️ `outputTokens` é o TOTAL COBRADO COMO SAÍDA, nos dois provedores — e as
+  /// duas APIs chegam nesse total por caminhos OPOSTOS (B388):
+  ///
+  ///   · Anthropic: `output_tokens` já é o total inclusivo e autoritativo para
+  ///     cobrança; o raciocínio está DENTRO dele.
+  ///   · Gemini: `candidatesTokenCount` NÃO inclui o raciocínio, que vem em
+  ///     `thoughtsTokenCount` — a soma dos dois é o que o Google cobra.
+  ///
+  /// Quem "uniformizar" os dois adapters para o mesmo mapeamento reabre a B388
+  /// num lado ou cria contagem dupla no outro.
+  inputTokens      Int @default(0)
+  outputTokens     Int @default(0)
+  cacheWriteTokens Int @default(0)
+  cacheReadTokens  Int @default(0)
+
+  /// Tokens de RACIOCÍNIO — quantos dos `outputTokens` o modelo gastou pensando.
+  ///
+  /// ⚠️ SUBCONJUNTO INFORMATIVO, NÃO PARCELA DE CUSTO (decisão do dono, B388).
+  /// Ele JÁ ESTÁ contido em `outputTokens` e **não entra na conta**: somá-lo ao
+  /// custo cobraria o raciocínio duas vezes. Serve para responder "quanto do que
+  /// pagamos foi pensamento", que é a pergunta que decide trocar de modelo.
+  ///
+  /// Invariante: `thinkingTokens <= outputTokens`, nos dois provedores. Se um dia
+  /// quebrar, é sinal de que a polaridade de algum provedor mudou — e não de que
+  /// a invariante estava errada.
+  ///
+  /// `@default(0)` para a linha que já existe não virar nula: as chamadas
+  /// anteriores a esta coluna são de modelos sem pensamento, e 0 é a resposta
+  /// certa para elas, não "desconhecido".
+  thinkingTokens Int @default(0)
+
+  /// Custo em MILIONÉSIMOS de real, CARIMBADO na escrita pelo preço vigente
+  /// (D110). Micros e não centavos porque uma mensagem barata custa menos de um
+  /// centavo, e arredondar na linha perderia a soma do mês inteiro.
+  ///
+  /// Mudar `AiModelPrice` depois NÃO reescreve o passado — mesma disciplina do
+  /// livro-caixa da Zyma. Relatório que muda sozinho quando alguém edita uma
+  /// tabela é pior que relatório nenhum.
+  costMicros Int
+
+  /// → `AiModelPrice.id` que produziu o custo. SEM FK de propósito, mesmo padrão
+  /// de `Announcement.createdByAdminId`: a linha de consumo é append-only e não
+  /// pode depender da vida da linha de preço. Nulo = não havia preço cadastrado
+  /// no instante da chamada (aí `costMicros` é 0 e os TOKENS continuam gravados
+  /// — perder a medição por falta de preço seria trocar o dado pelo derivado).
+  priceRuleId String?
+
+  /// '2026-08' — mesmo formato do `UsageCounter`.
+  period String
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, period])
+  /// Soma global do mês por tipo de chamada — a leitura do painel da Zyma, que
+  /// roda cross-tenant e por isso não pode depender do índice acima.
+  @@index([period, kind])
+  @@index([createdAt])
+}
+
+/// Preço de um modelo de IA, por milhão de tokens, vigente a partir de
+/// `effectiveFrom` (D111). DADO NO BANCO, editável pelo admin — não constante em
+/// código: preço de LLM muda por anúncio de fornecedor, não por ciclo de deploy.
+///
+/// ⚠️ SEM `tenantId` e SEM RLS, de propósito: é custo da EMPRESA, mesma família
+/// de `CompanyCostRule`/`CompanyLedgerEntry`. E COM REVOKE de escrita para o
+/// `zyma_app` (migration `20260820130100`): o runtime da clínica LÊ o preço para
+/// carimbar o custo e não pode alterá-lo — quem escreve é o painel.
+model AiModelPrice {
+  id String @id @default(cuid())
+
+  provider String
+  /// O id EXATO do modelo, igual ao gravado em `AiCallUsage.model`.
+  model    String
+
+  /// Micros de real por MILHÃO de tokens. Cache tem default 0 porque provedor
+  /// sem cache não cobra por ele — e 0 é a resposta certa, não "desconhecido".
+  inputMicrosPerMTok      Int
+  outputMicrosPerMTok     Int
+  cacheWriteMicrosPerMTok Int @default(0)
+  cacheReadMicrosPerMTok  Int @default(0)
+
+  currency String @default("BRL")
+
+  /// A cotação usada para converter o preço em dólar do fornecedor. Nula quando
+  /// o preço já foi informado em real.
+  ///
+  /// ⚠️ SNAPSHOT: nunca rebuscada depois (D111). Um relatório de julho que muda
+  /// de número em setembro porque o dólar mudou é pior que relatório nenhum — a
+  /// mesma razão de o `costMicros` ser carimbado.
+  ///
+  /// `Decimal(12,6)` e não o default do Prisma (`decimal(65,30)`): o PTAX tem 4
+  /// casas, e uma coluna com 30 casas convida a acreditar em precisão que a
+  /// fonte não tem.
+  usdToBrl       Decimal?  @db.Decimal(12, 6)
+  /// De que DIA é a cotação. PTAX só sai em dia útil, então nem sempre é a data
+  /// do cadastro — e a tela é obrigada a mostrar qual é (mesma disciplina do
+  /// `CompanyCashBalance`, que mostra a data da observação ao lado do saldo).
+  usdToBrlDate   DateTime?
+  /// 'ptax' | 'manual'. Sem isto, uma cotação BUSCADA e uma DIGITADA são a mesma
+  /// linha na tela — e a diferença entre as duas é justamente a auditabilidade.
+  usdToBrlSource String?
+
+  /// A partir de quando este preço vale. A escolha é o de MAIOR `effectiveFrom`
+  /// MENOR OU IGUAL ao instante da chamada (feature 2.2).
+  effectiveFrom DateTime
+
+  /// `AdminUser.id`. SEM FK e SEM cascade, mesmo padrão de `Announcement`: a
+  /// autoria sobrevive à remoção da conta.
+  createdByAdminId String
+
+  createdAt DateTime @default(now())
+
+  /// Um preço por (provedor, modelo, vigência). Dois preços com a MESMA vigência
+  /// tornariam o custo do mês dependente da ordem em que o banco devolveu as
+  /// linhas.
+  @@unique([provider, model, effectiveFrom])
+  @@index([provider, model, effectiveFrom])
+}
+
+/// O AVISO DE QUE O TETO DE GASTO ESTÁ CHEGANDO — uma linha por limiar cruzado
+/// no mês (SPEC-ASSISTENTE-IA Sprint 7, D130). ⚠️ APPEND-ONLY: nasce, nunca é
+/// editada nem apagada.
+///
+/// ⚠️ ESTA TABELA NÃO GUARDA O E-MAIL. Ela guarda o FATO de que o limiar foi
+/// cruzado, e é esse fato que precisa sobreviver ao envio falhar. O alerta é
+/// fail-OPEN (o Resend fora do ar não derruba a request do usuário nem o laço do
+/// assistente), mas o REGISTRO do cruzamento é fail-closed — sem ele, o mês
+/// seguinte não teria como saber que já avisou, e a caixa de entrada de três
+/// sócios receberia um e-mail por chamada de IA.
+///
+/// ⚠️ SEM `tenantId` E SEM RLS, de propósito: o teto da D113 é da EMPRESA, não da
+/// clínica. Mesma família de `AiModelPrice`, `CompanyLedgerEntry` e
+/// `CompanyCostRule`. Quem escreve é o RUNTIME (`zyma_app`), e não o painel —
+/// porque é o runtime que soma o gasto e descobre a travessia, no instante em
+/// que ela acontece.
+///
+/// ☠️ POR QUE ELA EXISTE EM VEZ DE DEDUZIR A TRAVESSIA DO PRÓPRIO DADO
+///
+/// A alternativa considerada e recusada era comparar o gasto ANTES e DEPOIS de
+/// cada chamada e disparar quando o limiar ficasse no meio. Ela dispensaria esta
+/// tabela e quebra de duas formas que nenhum teste de mesa pega:
+///
+///   1. **concorrência** — duas requisições simultâneas veem a mesma travessia e
+///      mandam dois e-mails;
+///   2. **o cache de 60s do gasto** (D113) — o "antes" é defasado por até um
+///      minuto, então a travessia pode ser vista duas vezes ou nenhuma.
+///
+/// O `@@unique([period, threshold])` faz o banco decidir, uma vez, quem chegou
+/// primeiro: quem perder a corrida recebe `P2002` e não manda nada. É o mesmo
+/// desenho do débito de franquia (`AiUsageEvent`), pela mesma razão.
+model AiSpendAlert {
+  id String @id @default(cuid())
+
+  /// '2026-08' — mesmo formato do `UsageCounter` e do `AiCallUsage.period`.
+  period String
+
+  /// O limiar cruzado, em PONTOS PERCENTUAIS INTEIROS do teto: 75 ou 95 (D130).
+  ///
+  /// ⚠️ Inteiro e não fração: `0.75` como `Float` é o tipo de chave de
+  /// unicidade que casa por comparação de ponto flutuante, e dois limiares
+  /// "iguais" com representações diferentes furariam a idempotência sem nada
+  /// acender. `Int` compara exato.
+  ///
+  /// ⚠️ E é o LIMIAR, não o percentual gasto no momento. Um gasto que pula de
+  /// 60% para 97% numa chamada só cruza os DOIS limiares e grava as DUAS linhas
+  /// — senão o histórico mente sobre o que aconteceu no mês.
+  threshold Int
+
+  /// Quanto se tinha gasto quando a travessia foi detectada, em micros de real.
+  /// Guardado para o e-mail poder ser reconstruído e para a linha explicar
+  /// sozinha por que disparou — o teto pode ter mudado depois.
+  spentMicros Int
+
+  /// O teto que valia no instante da travessia, em centavos. SNAPSHOT: mudar
+  /// `ASSISTANT_MONTHLY_BUDGET_CENTS` depois não reescreve esta linha, pela
+  /// mesma razão de o `costMicros` ser carimbado (D110).
+  budgetCents Int
+
+  /// ⚠️ NÃO EXISTE COLUNA DE "O E-MAIL SAIU?", e a ausência é decisão escrita
+  /// (migration `20260823120100`). Ela chegou a existir por alguns minutos e era
+  /// impossível de atualizar: o `REVOKE UPDATE` desta mesma tabela vale para o
+  /// `zyma_app`, que é quem escreve a linha.
+  ///
+  /// A ordem correta é INSERT (reivindica o limiar, o UNIQUE mata a corrida) e
+  /// só então enviar. Inverter para gravar o desfecho junto reabriria a corrida
+  /// que esta tabela existe para fechar. O desfecho do envio vive no log e no
+  /// Sentry — é entrega de terceiro, não fato de negócio. O FATO é esta linha.
+
+  createdAt DateTime @default(now())
+
+  /// ☠️ A IDEMPOTÊNCIA INTEIRA MORA AQUI. Um limiar dispara UMA vez por mês, e o
+  /// mês novo rearma os dois porque a chave muda. Tirar este `@@unique` não
+  /// quebra nenhum teste de forma óbvia — só transforma o alerta num e-mail por
+  /// chamada de IA depois que o teto for cruzado.
+  @@unique([period, threshold])
+}
+
+/// Uma CONVERSA com o assistente (SPEC-ASSISTENTE-IA Sprint 4, D115).
+///
+/// ⚠️ ESTA TABELA NÃO É REGISTRO CLÍNICO, e a fronteira precisa estar escrita
+/// aqui antes que alguém a confunda. Prontuário tem retenção de 20 anos (CFM
+/// 1.821/2007, invariante 4 do AGENTS.md) e nunca é apagado; conversa com o
+/// assistente é operacional, efêmera, e se apaga sozinha em 30 DIAS. Guardar
+/// conversa é acumular passivo de LGPD sem contrapartida: o valor de um
+/// histórico de chat cai a quase zero em semanas, e o risco de ele conter dado
+/// pessoal digitado à mão pelo usuário não cai nunca.
+///
+/// Nada aqui vira prontuário, adendo, documento ou evidência de ato clínico.
+model AssistantThread {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+
+  /// Quem conversou. Sem FK, mesmo padrão de `Announcement.createdByAdminId`:
+  /// a conversa não deve impedir a remoção da conta, e a purga de 30 dias
+  /// resolve o resto sozinha.
+  userId String
+
+  /// Título curto para a lista de histórico. Derivado da primeira pergunta.
+  title String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages AssistantMessage[]
+
+  /// As propostas de escrita nascidas nesta conversa (Sprint 5, D104). Caem por
+  /// cascade junto com a thread — proposta não sobrevive à conversa que a gerou,
+  /// e é assim que a retenção de 30 dias (D115) as alcança sem predicado próprio.
+  proposals AssistantProposal[]
+
+  /// ☠️ ALVO DA CHAVE ESTRANGEIRA COMPOSTA DA MENSAGEM, e é só para isso que
+  /// existe. `id` já é único sozinho; o par existe porque uma FK só pode
+  /// apontar para colunas com unicidade declarada, e é o par que faz o BANCO
+  /// recusar mensagem de um tenant dentro da thread de outro. Ver o comentário
+  /// da relação em `AssistantMessage`.
+  @@unique([id, tenantId])
+
+  /// A lista de histórico é sempre "as minhas conversas, mais recentes
+  /// primeiro" — o índice espelha exatamente essa leitura.
+  @@index([tenantId, userId, updatedAt])
+  /// A purga varre por IDADE, cross-user dentro do tenant (feature 4.1).
+  @@index([tenantId, createdAt])
+}
+
+/// Uma MENSAGEM da conversa — do usuário ou da assistente (D115).
+///
+/// ⚠️ `content` guarda texto que o USUÁRIO digitou, e ele pode ter digitado
+/// qualquer coisa, inclusive dado clínico que nenhuma ferramenta devolveria
+/// (D103 governa o que SAI das ferramentas, não o que a pessoa escreve). É por
+/// isso que a retenção é curta e que o corpo nunca vai para log nem para o
+/// Sentry (invariante 5).
+model AssistantMessage {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  threadId String
+
+  /// 'user' | 'assistant'. String e não enum de propósito: o vocabulário é o do
+  /// port (`@repo/contracts`), e um enum no banco obrigaria migration para cada
+  /// papel novo que o protocolo do provedor venha a ter.
+  role String
+
+  content String
+
+  /// ☠️ MARCA DE INCOMPLETA (AC-4.2.6). `true` quando o provedor caiu no meio do
+  /// stream e a resposta parcial foi persistida assim mesmo. A mensagem NUNCA
+  /// some: sumir com o que o usuário já leu na tela é pior que o erro, porque
+  /// ele fica sem saber se o que leu valia. A interface mostra a marca.
+  incomplete Boolean @default(false)
+
+  /// Quantas iterações de ferramenta este turno consumiu (D120, teto de 6).
+  /// Fica na mensagem para o histórico poder mostrar o passo de ferramenta ao
+  /// reabrir a conversa, sem uma segunda tabela só para isso.
+  toolSteps Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  /// ☠️ FK COMPOSTA, E A RAZÃO FOI MEDIDA, NÃO SUPOSTA. Com a FK simples
+  /// (`threadId` → `id`), a clínica A conseguia GRAVAR mensagem dentro da
+  /// thread da clínica B: a policy aprovava, porque a mensagem ia carimbada
+  /// como A; e a FK aprovava, porque **checagem de integridade referencial no
+  /// Postgres não passa por RLS** — ela enxerga a thread de B mesmo quando a
+  /// sessão de A não enxerga. Duas travas legítimas, e o furo passava pelo meio
+  /// das duas. Quem pegou foi o teste `assistant-thread.rls.test.ts`, contra o
+  /// banco real; nenhuma leitura de código tinha pegado.
+  ///
+  /// Com o par, o banco procura por `(threadId, tenantId)` e simplesmente não
+  /// acha `(thread-de-B, tenant-A)`. A trava passa a ser do BANCO, não da
+  /// aplicação — que é onde ela tem de morar.
+  thread AssistantThread @relation(fields: [threadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  /// A conversa é lida inteira, em ordem cronológica.
+  @@index([tenantId, threadId, createdAt])
+  /// A purga apaga MENSAGEM por idade (a thread pode ser mais velha que o corte
+  /// e ainda ter mensagem recente).
+  @@index([tenantId, createdAt])
+}
+
+/// Estado de uma proposta de escrita do assistente (D104).
+///
+/// ⚠️ `EXPIRED` NÃO é escrito por nada hoje, e isso é deliberado: a expiração é
+/// do RELÓGIO, lida do `expiresAt` (AC-5.1.2). O valor existe porque o índice
+/// `(state, expiresAt)` prevê uma varredura futura que CARIMBE o vencido — e
+/// carimbar é otimização de armazenamento, nunca a fonte da verdade. Quem
+/// depender de varredura para não executar uma proposta vencida repete a B415.
+enum AssistantProposalState {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+}
+
+/// ☠️ UMA PROPOSTA DE ESCRITA — o mecanismo inteiro que separa "a IA sugeriu" de
+/// "a IA fez" (D104, Sprint 5).
+///
+/// Ferramenta de escrita NÃO executa quando o modelo a chama: ela grava uma
+/// linha aqui e devolve ao modelo apenas o id e um resumo. Quem executa é o
+/// clique de um humano, e a confirmação relê os argumentos DESTA LINHA — nunca
+/// do cliente. É por isso que um `pacienteId` trocado no devtools entre a
+/// proposta e o clique não muda nada do que é executado.
+///
+/// ⚠️ `args` guarda o que o Zod da ferramenta já validou. A confirmação não
+/// revalida contra o cliente porque não há cliente na equação: ela lê daqui.
+model AssistantProposal {
+  id       String @id @default(cuid())
+  tenantId String // → organization.id (RLS)
+  threadId String
+
+  /// Quem estava conversando quando a proposta nasceu. Sem FK, mesmo padrão da
+  /// `AssistantThread`: a proposta não deve impedir a remoção da conta.
+  ///
+  /// ⚠️ Ele NÃO é quem autoriza. `can()` roda de novo na confirmação, com o
+  /// papel de AGORA (D102) — a permissão de ontem não autoriza a escrita de hoje.
+  userId String
+
+  /// Nome da ferramenta do catálogo (`agendar_consulta`, `lancar_recebimento`…).
+  tool String
+
+  /// Os argumentos JÁ VALIDADOS por Zod no momento da proposta. ☠️ Esta coluna é
+  /// a ÚNICA fonte dos argumentos na confirmação (AC-5.2.3).
+  args Json
+
+  /// O que vai acontecer, em pt-BR, com NOMES e não ids (D140). O cartão mostra
+  /// isto; a lição das três reincidências (B402, B410, `estado_do_plano`) é que
+  /// id sem nome faz a assistente narrar o parâmetro em vez de falar com gente.
+  resumo String
+
+  state AssistantProposalState @default(PENDING)
+
+  /// O instante em que o prazo ACABA — não o último em que ele vale. Borda
+  /// estrita, como os 30 dias da purga.
+  expiresAt DateTime
+
+  createdAt DateTime @default(now())
+
+  /// Quando a proposta foi TOMADA pela confirmação (a transição condicional).
+  confirmedAt DateTime?
+
+  /// ☠️ Quando a action de produção VOLTOU OK — e é diferente de `confirmedAt`
+  /// de propósito. Uma linha CONFIRMED com `executedAt` nulo é a queda entre a
+  /// tomada e a escrita: o cartão disse "confirmado" e o mundo não mudou. Sem
+  /// esta coluna esse caso é indistinguível de sucesso, que é exatamente a
+  /// classe de defeito da B415 (200 sem ter apagado nada).
+  executedAt DateTime?
+
+  /// O `href` do que foi criado, para o cartão confirmado levar ao resultado
+  /// (AC-5.3.3). Montado pelo executor (D123), como todo link do assistente.
+  resultRef String?
+
+  /// Por que a proposta não virou escrita: a recusa da própria action ("já há
+  /// consulta nesse horário", AC-5.2.7) ou a rejeição do humano. ⛔ Nunca um
+  /// genérico — erro sem motivo obriga o usuário a adivinhar.
+  motivo String?
+
+  /// ☠️ FK COMPOSTA, pela MESMA razão medida na `AssistantMessage`: checagem de
+  /// integridade referencial no Postgres NÃO passa por RLS. Com a FK simples, a
+  /// clínica A grava proposta dentro da thread de B — a policy aprova (a linha
+  /// vai carimbada como A) e a FK aprova (ela enxerga a thread de B). O furo
+  /// passa pelo MEIO das duas travas. Com o par, o banco procura
+  /// `(thread-de-B, tenant-A)` e não acha.
+  thread AssistantThread @relation(fields: [threadId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  /// AC-5.1.1 — a varredura de expiradas. Sem ele vira scan de tabela conforme a
+  /// base cresce, e o índice está aqui e não num TODO.
+  @@index([state, expiresAt])
+  /// A FK com `ON DELETE CASCADE` sem índice do lado que aponta faz o Postgres
+  /// varrer esta tabela a cada thread apagada — e a purga apaga em lote, por
+  /// clínica. O índice é da EXCLUSÃO, não de uma leitura de tela.
+  @@index([tenantId, threadId])
 }

@@ -25,7 +25,9 @@
     "test:watch": "vitest",
     "db:check-grants": "node --env-file=.env --import tsx scripts/check-app-write-grants.mts",
     "db:grants": "node --env-file=.env --import tsx scripts/reabrir-grants-do-app.mts",
-    "db:sonda-rls-cobranca": "node --env-file=.env --import tsx scripts/sonda-rls-tenant-charge.mts"
+    "db:sonda-rls-cobranca": "node --env-file=.env --import tsx scripts/sonda-rls-tenant-charge.mts",
+    "ai-usage:report": "node --env-file=.env --import tsx scripts/ai-usage-report.mts",
+    "purge:assistant": "node --env-file=.env --import tsx scripts/purge-assistant-threads.mts"
   },
   "prisma": {
     "schema": "prisma/schema.prisma"

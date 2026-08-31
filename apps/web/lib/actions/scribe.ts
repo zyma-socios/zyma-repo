@@ -688,7 +688,18 @@ export async function retryProcessing(input: unknown): Promise<ActionResult> {
     };
   }
 
-  const service = buildScribeService(ctx.tenantId);
+  /*
+   * ⚠️ O `draftId` desce para a medição (feature 2.3), e o resultado é uma
+   * SEGUNDA linha de `AiCallUsage` para este mesmo rascunho — de propósito.
+   *
+   * Isto NÃO é duplicação: foi uma segunda chamada ao provedor, com fatura
+   * própria. A franquia acima (`registerAiRetry`) mede o que o CLIENTE pode e é
+   * idempotente por rascunho; `AiCallUsage` mede o que a ZYMA PAGOU e conta uma
+   * por chamada. Quem "consertar" a segunda linha apaga metade do custo de todo
+   * reprocessamento do produto — a trava está em
+   * `apps/web/test/ai-usage-franquia-lado-a-lado.test.ts`.
+   */
+  const service = buildScribeService(ctx.tenantId, session.draftId);
   try {
     await service.retryDraft(session.draftId);
     await transitionSession(ctx.tenantId, ctx.userId, sessionId, "PRONTA");
