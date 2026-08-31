@@ -222,7 +222,28 @@ export async function validateShareAccess(
 
   const hdrs = await headers();
   const ip = (hdrs.get("x-forwarded-for") ?? "local").split(",")[0]!.trim();
-  if (!rateLimit(`share:${token.slice(0, 8)}:${ip}`, { max: 8, windowMs: 15 * 60_000 })) {
+  /*
+   * "write"/fail-closed — julgamento próprio, não herdado do admin (não há
+   * call-site anônimo lá).
+   *
+   * Esta rota não tem sessão, então não é "leitura degradável" no sentido em
+   * que `kind: "read"` existe para o resto do arquivo: é o ÚNICO freio contra
+   * um script tentando `token`+`secondFactor` em sequência para acessar
+   * documento clínico de um paciente pelo link público. Não há segunda
+   * camada (sem 2FA de verdade, sem CAPTCHA) segurando essa porta — ao
+   * contrário do `csp-report`, cuja queda só custa telemetria perdida, aqui
+   * a queda do Upstash reabriria uma janela de força bruta sobre PHI. Por
+   * isso fica no lado fail-closed apesar de não mexer em dinheiro nem em
+   * conta: a classe de risco (PHI sem outra defesa) pesa mais que a
+   * ausência de um "dono" identificável para recusar.
+   */
+  if (
+    !(await rateLimit(`share:${token.slice(0, 8)}:${ip}`, {
+      max: 8,
+      windowMs: 15 * 60_000,
+      kind: "write",
+    }))
+  ) {
     return { ok: false, error: "Muitas tentativas. Aguarde alguns minutos." };
   }
 

@@ -32,7 +32,23 @@ function clientIp(headers: Headers): string {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  if (!rateLimit(`csp-report:${clientIp(request.headers)}`, { max: 60, windowMs: 60_000 })) {
+  /*
+   * "read"/fail-open — julgamento próprio: telemetria de segurança, mas de
+   * baixíssimo risco. Ao contrário de `share.ts` (também anônimo por IP),
+   * aqui não há PHI nem credencial em jogo — o pior caso de um Upstash fora
+   * do ar é um pico de log, já contido pelo `CspReportDeduper` e pelo teto de
+   * tamanho do corpo logo abaixo. Travar 429 num endpoint que o navegador
+   * chama sozinho (sem usuário para "tentar de novo") custaria mais do que
+   * vale: silenciaria justamente o sinal de CSP no exato momento em que o
+   * Upstash, uma dependência externa, está tendo problema.
+   */
+  if (
+    !(await rateLimit(`csp-report:${clientIp(request.headers)}`, {
+      max: 60,
+      windowMs: 60_000,
+      kind: "read",
+    }))
+  ) {
     return new Response(null, { status: 429 });
   }
 

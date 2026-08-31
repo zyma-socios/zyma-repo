@@ -78,22 +78,40 @@ const TETO_POR_CLINICA = 40;
 const JANELA_MS = 60_000;
 
 /**
- * ⚠️ O rate limit é em `Map`, por INSTÂNCIA (dívida conhecida, D121). Em
- * multi-instância o teto real é por instância, e quem sobrevive ao furo é o teto
- * de gasto global, que é medido no banco. A troca por Upstash Redis é a dívida
- * certa e não é escopo desta SPEC — está registrada em `gaps_conhecidos`.
+ * ✅ DÍVIDA FECHADA EM 31/08/2026 (B10, ver D121 em `SPEC-ASSISTENTE-IA`): o
+ * rate limit passou a rodar sobre Upstash Redis (`apps/web/lib/rate-limit.ts`)
+ * — compartilhado entre TODAS as instâncias, não mais um `Map` por processo.
+ * `kind: "write"`/fail-closed: cada turno autorizado aqui dispara uma
+ * chamada de modelo que custa dinheiro real — um Upstash fora do ar não pode
+ * virar "sem teto de gasto por rajada", mesmo com o teto de gasto GLOBAL
+ * (D113, medido no banco) como segunda rede de segurança.
  */
-function excedeuORitmo(tenantId: string, userId: string): AssistantStreamErrorCode | null {
+async function excedeuORitmo(
+  tenantId: string,
+  userId: string,
+): Promise<AssistantStreamErrorCode | null> {
   /*
    * ⚠️ O DO USUÁRIO PRIMEIRO, e a ordem importa para o TEXTO que a pessoa vê:
    * quem estourou o próprio teto precisa ouvir "você", não "a clínica". Um 429
    * que culpa a clínica quando o problema é individual manda a pessoa procurar
    * o colega errado.
    */
-  if (!rateLimit(`assistant:u:${userId}`, { max: TETO_POR_USUARIO, windowMs: JANELA_MS })) {
+  if (
+    !(await rateLimit(`assistant:u:${userId}`, {
+      max: TETO_POR_USUARIO,
+      windowMs: JANELA_MS,
+      kind: "write",
+    }))
+  ) {
     return "rate_limited_user";
   }
-  if (!rateLimit(`assistant:t:${tenantId}`, { max: TETO_POR_CLINICA, windowMs: JANELA_MS })) {
+  if (
+    !(await rateLimit(`assistant:t:${tenantId}`, {
+      max: TETO_POR_CLINICA,
+      windowMs: JANELA_MS,
+      kind: "write",
+    }))
+  ) {
     return "rate_limited_tenant";
   }
   return null;
@@ -117,7 +135,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   const { tenantId, userId, memberRole } = auth.ctx;
 
   /* ── 4. Rate limit ───────────────────────────────────────────────────── */
-  const ritmo = excedeuORitmo(tenantId, userId);
+  const ritmo = await excedeuORitmo(tenantId, userId);
   if (ritmo) return recusa(ritmo, 429);
 
   const cru: unknown = await req.json().catch(() => null);

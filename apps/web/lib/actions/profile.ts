@@ -130,7 +130,11 @@ export async function changeMyPassword(input: unknown): Promise<ActionResult> {
 
   // Freio de força bruta na senha ATUAL: sem isso, uma sessão roubada (ou um
   // computador deixado aberto) permite adivinhar a senha sem limite.
-  if (!rateLimit(`senha:${ctx.userId}`, { max: 5, windowMs: 15 * 60_000 })) {
+  // "write"/fail-closed: se o Upstash cair, um Upstash fora do ar não pode
+  // virar licença para força bruta na senha.
+  if (
+    !(await rateLimit(`senha:${ctx.userId}`, { max: 5, windowMs: 15 * 60_000, kind: "write" }))
+  ) {
     return {
       ok: false,
       error: "Muitas tentativas. Aguarde alguns minutos antes de tentar de novo.",
@@ -206,7 +210,11 @@ export async function requestEmailChange(input: unknown): Promise<ActionResult> 
     };
   }
 
-  if (!rateLimit(`email:${ctx.userId}`, { max: 3, windowMs: 60 * 60_000 })) {
+  // "write"/fail-closed: pedido de troca de e-mail é ato de conta — mesma
+  // lógica da senha acima.
+  if (
+    !(await rateLimit(`email:${ctx.userId}`, { max: 3, windowMs: 60 * 60_000, kind: "write" }))
+  ) {
     return {
       ok: false,
       error: "Você já pediu a troca algumas vezes. Tente de novo mais tarde.",
