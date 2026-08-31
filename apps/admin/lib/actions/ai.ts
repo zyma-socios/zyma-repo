@@ -74,7 +74,7 @@ export async function getPainelDeIa(
   periodoCru: unknown,
 ): Promise<AdminActionResult<DadosDoPainelDeIa>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -132,7 +132,7 @@ export async function buscarCotacaoAction(): Promise<AdminActionResult<RespostaD
    * chamada bate num serviço de terceiro que não é nosso para gastar. O teto de
    * leitura é generoso porque leitura nossa custa só o nosso banco.
    */
-  if (!rateLimit(chave("cotacao", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("cotacao", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -168,7 +168,7 @@ export async function criarPrecoAction(
   input: unknown,
 ): Promise<AdminActionResult<{ priceId: string }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("preco", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("preco", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 

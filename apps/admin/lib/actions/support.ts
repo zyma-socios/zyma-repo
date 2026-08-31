@@ -77,7 +77,7 @@ export async function listSupportTickets(
   input: unknown,
 ): Promise<AdminActionResult<ListAdminSupportTicketsResult>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("listar", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("listar", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -111,7 +111,7 @@ export async function getSupportTicket(
   ticketId: string,
 ): Promise<AdminActionResult<AdminSupportTicketDetail>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("abrir", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("abrir", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -140,7 +140,7 @@ export async function listAdminUsers(): Promise<
   AdminActionResult<{ id: string; nome: string }[]>
 > {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("admins", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("admins", ctx.adminUserId), ADMIN_SUPPORT_LIST_LIMIT))) {
     return limiteEstourado();
   }
   try {
@@ -175,7 +175,7 @@ export interface RepliedToTicket {
 export async function replyToTicket(input: unknown): Promise<AdminActionResult<RepliedToTicket>> {
   const ctx = await requireAdminContext();
   // Antes do Zod E antes do banco: cada resposta que passa daqui vira um e-mail.
-  if (!rateLimit(chave("responder", ctx.adminUserId), ADMIN_SUPPORT_REPLY_LIMIT)) {
+  if (!(await rateLimit(chave("responder", ctx.adminUserId), ADMIN_SUPPORT_REPLY_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -223,7 +223,7 @@ export async function changeSupportStatus(
   input: unknown,
 ): Promise<AdminActionResult<{ status: SupportStatus }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("estado", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT)) {
+  if (!(await rateLimit(chave("estado", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -262,7 +262,7 @@ export async function assignSupportTicket(
   input: unknown,
 ): Promise<AdminActionResult<{ assignedAdminId: string | null; assignedAdminNome: string | null }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("atribuir", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT)) {
+  if (!(await rateLimit(chave("atribuir", ctx.adminUserId), ADMIN_SUPPORT_MUTATE_LIMIT))) {
     return limiteEstourado();
   }
 

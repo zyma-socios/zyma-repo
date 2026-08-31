@@ -98,7 +98,7 @@ export async function criarLancamentoAction(
   input: unknown,
 ): Promise<AdminActionResult<{ entryId: string }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("lancar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("lancar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -142,7 +142,7 @@ export async function estornarLancamentoAction(
   input: unknown,
 ): Promise<AdminActionResult<{ estornado: true }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("estornar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("estornar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -184,7 +184,7 @@ export async function registrarRepasseAction(
   input: unknown,
 ): Promise<AdminActionResult<{ payoutId: string }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("repasse", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("repasse", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -241,7 +241,7 @@ export async function informarSaldoAction(
 ): Promise<AdminActionResult<{ balanceId: string }>> {
   const ctx = await requireAdminContext();
   /* Teto ANTES do parse — a lição do B143, mantida. */
-  if (!rateLimit(chave("saldo", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("saldo", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -332,7 +332,7 @@ export interface ReceitaSincronizada {
  */
 export async function importarReceitaAction(): Promise<AdminActionResult<ReceitaSincronizada>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("importar", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT)) {
+  if (!(await rateLimit(chave("importar", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -449,7 +449,7 @@ export async function getPainelFinanceiro(
    * dez aberturas em cinco minutos seria apertado demais para quem está
    * comparando julho com agosto.
    */
-  if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return limiteEstourado();
   }
 

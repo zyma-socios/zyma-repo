@@ -108,7 +108,7 @@ export async function salvarCustoAction(
   input: unknown,
 ): Promise<AdminActionResult<{ ruleId: string }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("salvar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("salvar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -327,7 +327,7 @@ export async function getPainelDeCustos(
   rawPeriodo: unknown,
 ): Promise<AdminActionResult<PainelDeCustos>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("painel", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return limiteEstourado();
   }
 

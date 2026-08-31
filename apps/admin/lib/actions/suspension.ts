@@ -100,7 +100,7 @@ export async function suspendTenantAction(
   input: unknown,
 ): Promise<AdminActionResult<SuspendTenantData>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("suspender", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("suspender", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -389,7 +389,7 @@ export async function reactivateTenantAction(
   input: unknown,
 ): Promise<AdminActionResult<{ reactivatedAtISO: string; cobrancaRetomada: boolean }>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("reativar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("reativar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -646,7 +646,9 @@ export async function listOrphanPausedSubscriptions(): Promise<
   AdminActionResult<ListOrphanPausedSubscriptionsData>
 > {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("reconciliar-suspensao", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT)) {
+  if (
+    !(await rateLimit(chave("reconciliar-suspensao", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT))
+  ) {
     return limiteEstourado();
   }
 

@@ -470,7 +470,7 @@ export async function getClientTimeline(
   rawAte?: unknown,
 ): Promise<AdminActionResult<TimelinePagina>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(`clientes:timeline:${ctx.adminUserId}`, ADMIN_CLIENT_READ_LIMIT)) {
+  if (!(await rateLimit(`clientes:timeline:${ctx.adminUserId}`, ADMIN_CLIENT_READ_LIMIT))) {
     return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
   }
 

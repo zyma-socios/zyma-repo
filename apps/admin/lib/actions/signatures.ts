@@ -53,7 +53,7 @@ export async function getKpisDeAssinaturas(
   periodoCru: unknown,
 ): Promise<AdminActionResult<KpisDeAssinaturas>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("kpis", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("kpis", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
   }
   const periodo = normalizar(periodoCru);
@@ -76,7 +76,7 @@ export async function getConsumoDeAssinaturasPorTenant(
   periodoCru: unknown,
 ): Promise<AdminActionResult<ConsumoDeAssinaturasDoTenant[]>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("por-tenant", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("por-tenant", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return { ok: false, code: "rate_limit", error: ADMIN_RATE_LIMIT_MSG };
   }
   const periodo = normalizar(periodoCru);
