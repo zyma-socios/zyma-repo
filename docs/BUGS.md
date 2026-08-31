@@ -527,7 +527,13 @@ e de `UPSTASH_REDIS_REST_*`. É robustez, não a causa do sintoma.
 **Status**: **verificado** — o usuário cadastrou as credenciais AWS na Vercel
 (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`/`S3_BUCKET_AUDIO`, escopo
 Production) e a exportação de paciente rodou de ponta a ponta. Follow-up (Upstash no
-rate-limit) segue aberto.
+rate-limit) segue aberto. ⚠️ **31/08/2026: o mesmo follow-up foi FECHADO no
+`apps/admin`** (`fix/admin-rate-limit-upstash`) — `apps/admin/lib/rate-limit.ts`
+trocou o `Map` em memória por Upstash Redis (`@upstash/redis`, sliding window
+atômico via `EVAL`). **O `apps/web/lib/rate-limit.ts` desta linha (B10) CONTINUA
+com o Map em memória** — módulo irmão, mesma dívida, fora do escopo daquela troca.
+Se/quando portar para cá, reusar o desenho do admin (fail-closed em escrita/
+dinheiro, fail-open com aviso em leitura degradável).
 
 ## B12 — Botão "Novo paciente" morto no estado vazio
 
