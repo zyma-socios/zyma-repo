@@ -216,7 +216,7 @@ export type ListCouponsData = ListCouponsResult;
  */
 export async function listCoupons(input: unknown): Promise<AdminActionResult<ListCouponsData>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("listar", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT)) {
+  if (!(await rateLimit(chave("listar", ctx.adminUserId), ADMIN_COUPON_LIST_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -375,7 +375,7 @@ export async function createCoupon(
 
   // 2 — teto de chamadas (429). Depois do Zod porque o custo aqui é a REDE, e a
   //     rede só é tocada a partir do passo 3.
-  if (!rateLimit(chave("criar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("criar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -643,7 +643,7 @@ export async function deactivateCoupon(input: unknown): Promise<AdminActionResul
   }
   const { promotionCode } = parsed.data;
 
-  if (!rateLimit(chave("desativar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT)) {
+  if (!(await rateLimit(chave("desativar", ctx.adminUserId), ADMIN_COUPON_WRITE_LIMIT))) {
     return limiteEstourado();
   }
 
@@ -783,7 +783,7 @@ export type ListOrphanCouponsData = ListOrphanCouponsResult;
  */
 export async function listOrphanCoupons(): Promise<AdminActionResult<ListOrphanCouponsData>> {
   const ctx = await requireAdminContext();
-  if (!rateLimit(chave("reconciliar", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT)) {
+  if (!(await rateLimit(chave("reconciliar", ctx.adminUserId), ADMIN_COUPON_RECONCILE_LIMIT))) {
     return limiteEstourado();
   }
 
