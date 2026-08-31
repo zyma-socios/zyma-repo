@@ -5,7 +5,7 @@ multi-tenant e isolado por clínica via **Row-Level Security (RLS)** no Postgres
 
 > **Sprint 1 — Fundação:** base multi-tenant de pé, schema + RLS + login (Better
 > Auth) + ports de integração (ASR/LLM). Marco **M1**: áudio → rascunho salvo,
-> isolado por tenant
+> isolado por tenant.
 
 ## Arquitetura
 
