@@ -247,3 +247,49 @@ describe("cruzouLimiarDeAlertaGlobal — o aviso vem ANTES de bater", () => {
     }
   });
 });
+
+describe("consumo ACIMA do teto — o clamp do restante (sonda M10)", () => {
+  /*
+   * Estado alcançável, e a grade {vagas}×{lote} nunca o exercitava (o gate de
+   * discriminação mediu: remover o `Math.max(0, …)` sobrevivia a 135 casos):
+   * teto REDUZIDO depois do consumo (downgrade, override apertado pelo admin)
+   * ou o overshoot de corrida que a própria SPEC admite. Sem o clamp,
+   * `restante` sai NEGATIVO (a tela exibiria folga -3) e — pior — o lote 0
+   * passa a ser RECUSADO (`0 <= -3` é falso), invertendo o caso trivial.
+   */
+  it("restante nunca é negativo quando o consumo já passou do teto", () => {
+    const d = decidirFranquiaDeAssinatura({
+      lote: 1,
+      usadoNoTenant: 8,
+      tetoDoTenant: 5,
+      usadoGlobal: 0,
+      hardCap: 1000,
+    });
+    expect(d.ok).toBe(false);
+    expect(d.restante).toBe(0); // M10: -3
+  });
+
+  it("lote 0 segue trivialmente ok mesmo com o consumo acima do teto", () => {
+    const zero = decidirFranquiaDeAssinatura({
+      lote: 0,
+      usadoNoTenant: 8,
+      tetoDoTenant: 5,
+      usadoGlobal: 0,
+      hardCap: 1000,
+    });
+    expect(zero).toEqual({ ok: true, restante: 0 }); // M10: recusa o lote vazio
+  });
+
+  it("o overshoot GLOBAL também é clampado — o disjuntor não anuncia folga negativa", () => {
+    // A mesma propriedade na outra camada: consumo global acima do hard cap.
+    const d = decidirFranquiaDeAssinatura({
+      lote: 1,
+      usadoNoTenant: 0,
+      tetoDoTenant: null,
+      usadoGlobal: 203,
+      hardCap: 200,
+    });
+    expect(d.ok).toBe(false);
+    expect(d.restante).toBe(0);
+  });
+});
