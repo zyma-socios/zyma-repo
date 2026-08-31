@@ -1,6 +1,11 @@
 # Validação do documento jurídico (Política de Privacidade e Termos) — 20/07/2026
 
 > Análise do PDF "Politica_Privacidade_e_Termos_de_Consentimento.pdf" (v1.0, 14 seções) contra o produto REAL e os requisitos LGPD/CFM. **Isto não é parecer jurídico** — é validação de aderência ao produto e checklist técnico-regulatório. O texto final deve passar pelo advogado (Dudu) antes do go-live.
+>
+> ⚠️ **Atualizado em 31/08/2026**: a lacuna 5 (evidência de aceite) foi
+> **RESOLVIDA no código** desde então — ver a nota na própria seção, abaixo.
+> As lacunas 1–4 são de TEXTO jurídico e não têm como se resolver sozinhas;
+> permanecem como estavam em 20/07, sem verificação nova nesta atualização.
 
 ## Veredito
 
@@ -20,8 +25,14 @@ O documento não menciona em nenhum lugar: gravação do áudio ambiente da cons
 ### 4. Identificação da Controladora e canal do DPO — placeholders
 §1.2 não traz razão social/CNPJ/endereço; §12 remete a "canal disponibilizado na Plataforma" que **hoje não existe**. Necessário: dados da PJ (quando constituída) e um e-mail real de privacidade (ex.: privacidade@zyma...) publicado em `/privacidade` e no rodapé do site. Sem canal, o §12 é promessa vazia — risco perante ANPD.
 
-### 5. Promessa de evidência de aceite sem implementação
-§3.3 promete registrar "data, hora, IP, identificador e versão aceita". **O signup atual não tem checkbox de aceite nem registro de evidência.** Ou se implementa (recomendado — é o prompt 7 desta pasta), ou se remove a promessa. Implementar também o §13 (nova versão ⇒ novo aceite no próximo login).
+### 5. ✅ RESOLVIDA em código (verificado em 31/08/2026) — Promessa de evidência de aceite
+§3.3 promete registrar "data, hora, IP, identificador e versão aceita". **Quando esta análise foi escrita (20/07), o signup não tinha checkbox de aceite nem registro de evidência.** Isso mudou: hoje existem, ponta a ponta —
+- checkbox no cadastro (`apps/web/app/(auth)/signup/page.tsx`, com o próprio botão de Google desabilitado até marcar);
+- a tabela `terms_acceptance` grava `userId`, `version`, `ip` (`x-forwarded-for`/`x-real-ip`), `userAgent` (truncado a 500 chars) e o timestamp, em `apps/web/lib/actions/legal.ts` (`recordTermsAcceptance`);
+- `/privacidade` (`apps/web/app/privacidade/page.tsx`) renderiza o texto versionado;
+- **o §13 também está coberto**: existe um gate de re-aceite (`apps/web/components/legal/terms-gate.tsx`, consumido em `app/(app)/layout.tsx`) que compara a versão aceita contra `TERMS_VERSION` (`apps/web/lib/legal-terms.ts`) e bloqueia até re-aceitar quando a versão muda.
+
+**O que isto NÃO resolve**: o TEXTO que a página `/privacidade` exibe ainda é o v1.0 com as lacunas 1–4 abaixo — a evidência de aceite ficou pronta, o conteúdo do que se aceita continua pendente do Dudu.
 
 ## Ajustes menores (recomendados)
 
@@ -39,7 +50,7 @@ O documento não menciona em nenhum lugar: gravação do áudio ambiente da cons
 
 ## Como fica no produto (já refletido nos prompts)
 
-- `prompt-claude-code-7-legal-consent.md` (novo): checkbox de aceite no signup + tabela `TermsAcceptance` (userId, versão, IP, user-agent, timestamp) + página `/privacidade` renderizando o texto real versionado + re-aceite quando a versão mudar + e-mail do DPO no rodapé. Roda **depois** que o Dudu devolver o texto corrigido (as lacunas 1–5 acima).
+- `prompt-claude-code-7-legal-consent.md` (novo): checkbox de aceite no signup + tabela `TermsAcceptance` (userId, versão, IP, user-agent, timestamp) + página `/privacidade` renderizando o texto real versionado + re-aceite quando a versão mudar + e-mail do DPO no rodapé. ✅ **A parte de CÓDIGO já rodou** (ver a nota da lacuna 5) — falta só o e-mail do DPO publicado (lacuna 4) e o TEXTO que a página renderiza, que segue esperando o Dudu devolver as lacunas 1–4.
 - O texto v1.0 enviado fica em `docs/legal/politica-v1.0.md` como fonte (o prompt 7 instrui a criação).
 - `CONSENT_TERM_VERSION` só muda quando o termo de gravação real chegar (lacuna "O que não cobre" #1).
 
@@ -49,6 +60,6 @@ O documento não menciona em nenhum lugar: gravação do áudio ambiente da cons
 - [ ] Reescrever §7 para consentimento colhido pelo médico + portal por link + menores (lacuna 2)
 - [ ] Ajustar §4.5 para transferência sistemática a subprocessadores de IA + categorias (lacuna 3)
 - [ ] Preencher Controladora (CNPJ/endereço) e definir e-mail do DPO (lacuna 4)
-- [ ] Manter §3.3 (nós implementamos a evidência — prompt 7) (lacuna 5)
+- [x] ✅ Manter §3.3 — **implementado em código** (lacuna 5, verificado 31/08/2026); nada pendente aqui além do texto em si (lacunas 1–4)
 - [ ] Revisar citações (art. 8º LGPD; CFM 2.381/2024; retirar ou justificar 2.314/2022)
 - [ ] Escrever o termo curto de consentimento de gravação (artefato separado, linguagem leiga)
