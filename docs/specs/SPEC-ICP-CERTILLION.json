@@ -2886,10 +2886,12 @@
     },
     {
       "id": "G7",
-      "titulo": "Até o sprint 5, NADA freia o volume de assinaturas",
+      "titulo": "✅ FECHADO pelo sprint 5 — o freio de volume existe, e em duas camadas",
       "detalhe": "Achado S2 do gate `verificar-seguranca:full`. `signDocument` e `signProntuario` não passam por rate limit nenhum, e cada execução bem-sucedida é uma assinatura COBRADA. Duplo-clique, laço de retentativa na UI ou sessão comprometida consomem o balde de 200/mês — que, sob a D57, é o MESMO balde da produção. O impacto não é indisponibilidade: é o médico seguinte não conseguir assinar.",
-      "a_armadilha": "⚠️ MEDIDO em 24/08: `SIGNATURE_MONTHLY_HARD_CAP` aparece SÓ no `turbo.json` e na documentação — nenhum `.ts` a lê. Ela foi declarada no sprint 1 junto das outras envs, e quem ler o `.env.example` conclui que o freio existe. Ele não existe, nem parcialmente.",
-      "acao": "Feature 5.1/5.2. Depende da Q2 (teto por plano), que segue aberta — implementar teto sem os números do dono seria chute, e o evaluator não teria como reprovar."
+      "a_armadilha": "⚠️ MEDIDO em 24/08, quando o gap nasceu: `SIGNATURE_MONTHLY_HARD_CAP` aparecia SÓ no `turbo.json` e na documentação — nenhum `.ts` a lia. Quem lesse o `.env.example` concluiria que o freio existia. Ele não existia, nem parcialmente. ✅ HOJE ELA É LIDA de verdade (`lerHardCapDeAssinaturas`), com env inválida caindo no default 200 e log — nunca em 'sem teto'.",
+      "acao": "✅ CUMPRIDA. A Q2 foi respondida em 30/08 (SOLO 200 · CLINICA 700 · PRO 1.500) e as features 5.1/5.2 entregaram as DUAS camadas, provadas separadas: teto por plano (entitlement, com override por tenant) e o disjuntor GLOBAL da instalação pela view `signature_monthly_consumption`, com alerta ao dono aos 80% ANTES de bater. ⛔ E o freio não vive só no cliente: a INV-1 foi reforçada NO SERVIDOR (D86 desta SPEC), no instante do ato cobrado, depois que o gate de segurança mostrou que `podeAssinar` era chamada só pelo painel — uma action invocada direto cobraria acima do teto.",
+      "status": "✅ FECHADO em 30-31/08/2026 pelo sprint 5 (done delimitado, evaluator c174247). Mantido aqui, e não apagado, porque a armadilha abaixo é a lição: uma env DECLARADA e não lida parece um freio.",
+      "o_que_este_fechado_NAO_afirma": "☠️ O freio está no CÓDIGO, não em PRODUÇÃO. A migration `20260830150000` e o GRANT do `zyma_admin` só existem em dev — e sem o seed do teto o `podeAssinar` LANÇA (fail-closed de propósito): toda assinatura falha. Ver o A5 do `docs/CHECKLIST-LANCAMENTO.md`. E o rate limit da 4.2 (20/5min, Q5) continua sendo coisa OUTRA: anti-abuso por minuto, não franquia por mês."
     }
   ],
   "decisoes_pendentes_do_dono": [
