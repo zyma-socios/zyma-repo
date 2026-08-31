@@ -158,11 +158,14 @@ function raioDaFalha(error: unknown): { code?: SignatureFailureCode } {
  * `lib/signature-quota.ts`. São duas coisas com propósitos opostos: este é
  * defesa contra abuso, aquele é franquia comercial.
  *
- * ⚠️ DÍVIDA CONHECIDA, já no `AGENTS.md`: `rateLimit` é em MEMÓRIA e a app roda
- * em serverless — entre instâncias, ele não vale. É freio de laço acidental e
- * de script ingênuo, não de atacante distribuído.
+ * ✅ DÍVIDA FECHADA EM 31/08/2026 (B10): `rateLimit` passou a rodar sobre
+ * Upstash Redis (`apps/web/lib/rate-limit.ts`), compartilhado entre TODAS as
+ * instâncias — o freio de laço agora vale entre lambdas, não só dentro de
+ * uma. `kind: "write"`: se o Upstash cair, este portão RECUSA (fail-closed)
+ * — é o mesmo motivo do S1 abaixo, ato cobrado não pode ficar sem teto por
+ * uma dependência externa fora do ar.
  */
-const TETO_DE_ASSINATURAS = { max: 20, windowMs: 5 * 60_000 } as const;
+const TETO_DE_ASSINATURAS = { max: 20, windowMs: 5 * 60_000, kind: "write" } as const;
 
 /**
  * O portão do ato cobrado, para UM médico.
@@ -170,7 +173,7 @@ const TETO_DE_ASSINATURAS = { max: 20, windowMs: 5 * 60_000 } as const;
  * Devolvido como thunk porque quem o chama é a orquestração, uma linha acima
  * da única chamada que gasta crédito — e não a entrada da action.
  */
-function portaoDeAssinatura(userId: string): () => boolean {
+function portaoDeAssinatura(userId: string): () => Promise<boolean> {
   return () => rateLimit(`signature:sign:${userId}`, TETO_DE_ASSINATURAS);
 }
 
@@ -221,7 +224,7 @@ class SignatureQuotaExceededError extends DomainError {
 function portaoDeCobranca(ctx: AppContext): () => Promise<boolean> {
   const rate = portaoDeAssinatura(ctx.userId);
   return async () => {
-    if (!rate()) return false;
+    if (!(await rate())) return false;
     const franquia = await podeAssinar(1);
     if (!franquia.ok) {
       /* O fallback nunca roda (`ok: false` sempre carrega mensagem — contrato
@@ -552,12 +555,27 @@ export async function startSignatureAuth(
    * uma vez por plantão) e ainda deixa espaço para quem erra o PSC duas vezes
    * seguidas.
    *
-   * ⚠️ DÍVIDA CONHECIDA, e ela já está no `AGENTS.md`: o `rateLimit` é em
-   * MEMÓRIA e a app roda em serverless — entre instâncias, ele não vale. É
-   * freio de laço acidental e de script ingênuo, não de atacante distribuído.
-   * Escrever isto aqui para a próxima sessão não o confundir com garantia.
+   * ✅ DÍVIDA FECHADA EM 31/08/2026 (B10): `rateLimit` roda sobre Upstash
+   * Redis — o freio agora vale entre instâncias, não só dentro de uma.
+   *
+   * `kind: "read"`/fail-open — decisão do DONO em 31/08/2026, sobre o
+   * julgamento original (que era fail-closed; ver histórico do git).
+   *
+   * ⚠️ CONSEQUÊNCIA CONHECIDA E ACEITA: esta rota não gasta crédito de
+   * assinatura, só inicia o handshake OAuth com o PSC — e o que este freio
+   * protege é externo ao nosso controle: a cota de `/authorize` do PSC por
+   * CPF (R7, ~80/min). Com fail-open, uma queda do Upstash deixa passar sem
+   * teto durante a instabilidade, arriscando queimar a cota do PSC do lado
+   * do médico (limite que o nosso suporte não zera). Risco aceito em troca
+   * de não travar a conexão do certificado durante uma queda do Redis.
    */
-  if (!rateLimit(`signature:auth:${ctx.userId}`, { max: 6, windowMs: 5 * 60_000 })) {
+  if (
+    !(await rateLimit(`signature:auth:${ctx.userId}`, {
+      max: 6,
+      windowMs: 5 * 60_000,
+      kind: "read",
+    }))
+  ) {
     return {
       ok: false,
       error:

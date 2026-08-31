@@ -53,7 +53,15 @@ export async function presignImportedUpload(input: unknown): Promise<
   }
   // Piso por tenant+usuário: insider autenticado ou sessão roubada não presigna
   // em laço. Aqui, ANTES de gerar URLs (é onde o custo começa).
-  if (!rateLimit(`imported-upload:${ctx.tenantId}:${ctx.userId}`, { max: 10, windowMs: 60_000 })) {
+  if (
+    !(await rateLimit(`imported-upload:${ctx.tenantId}:${ctx.userId}`, {
+      max: 10,
+      windowMs: 60_000,
+      // "write": presigna URLs e enfileira processamento de IA — sessão
+      // roubada não deve continuar em laço só porque o Upstash caiu.
+      kind: "write",
+    }))
+  ) {
     return { ok: false, error: "Muitos envios em sequência. Aguarde um minuto e tente de novo." };
   }
   // GATE de franquia ai_imports (2.2), ANTES de presignar/subir/enfileirar.
@@ -324,7 +332,14 @@ export async function updateImportedRecordExtraction(
   if (!can(ctx.memberRole, "prontuario", "create")) {
     return { ok: false, error: "Somente profissionais de saúde editam a extração." };
   }
-  if (!rateLimit(`imported-edit:${ctx.tenantId}:${ctx.userId}`, { max: 30, windowMs: 60_000 })) {
+  if (
+    !(await rateLimit(`imported-edit:${ctx.tenantId}:${ctx.userId}`, {
+      max: 30,
+      windowMs: 60_000,
+      // "write": edita a extração clínica do prontuário.
+      kind: "write",
+    }))
+  ) {
     return { ok: false, error: "Muitas edições em sequência. Aguarde um instante." };
   }
 
@@ -378,7 +393,14 @@ export async function reprocessImportedRecord(input: unknown): Promise<ActionRes
   if (!can(ctx.memberRole, "prontuario", "create")) {
     return { ok: false, error: "Somente profissionais de saúde reprocessam a extração." };
   }
-  if (!rateLimit(`imported-reprocess:${ctx.tenantId}:${ctx.userId}`, { max: 10, windowMs: 60_000 })) {
+  if (
+    !(await rateLimit(`imported-reprocess:${ctx.tenantId}:${ctx.userId}`, {
+      max: 10,
+      windowMs: 60_000,
+      // "write": reenfileira processamento de IA — mesmo custo do upload.
+      kind: "write",
+    }))
+  ) {
     return { ok: false, error: "Muitos reprocessamentos em sequência. Aguarde um minuto." };
   }
   if ((await getImportsQuota(ctx.tenantId)).exhausted) {

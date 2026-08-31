@@ -32,9 +32,9 @@ const PATIENT_ARTIFACT_TTL_MS = 60 * 60 * 1000;
 
 /**
  * Mensagens do teto de export, compartilhadas entre a primeira barreira (o
- * `rateLimit()` em memória) e o teto durável no banco (B38). As duas camadas
- * recusam com a MESMA frase — para o usuário, é o mesmo limite, não importa
- * qual delas disparou.
+ * `rateLimit()`, sobre Upstash Redis) e o teto durável no banco (B38). As
+ * duas camadas recusam com a MESMA frase — para o usuário, é o mesmo limite,
+ * não importa qual delas disparou.
  */
 const RATE_LIMIT_MESSAGES = {
   clinic:
@@ -112,16 +112,17 @@ async function guard(
   }
 
   /*
-   * PRIMEIRA barreira, não a garantia. Este `rateLimit()` é um `Map` em memória
-   * de escopo de módulo: barato, mas por INSTÂNCIA — a Vercel roda N lambdas e o
-   * cold start zera o Map (era o furo do B38). Ele apara a rajada trivial na
-   * mesma instância; o teto que de fato vale é o durável no Postgres, imposto
-   * depois desta guarda (`isPatientExportWithinLimit` / `reserveClinicExportSlot`).
-   * A chave inclui o tenant: o teto é da clínica, não da pessoa — trocar de
+   * PRIMEIRA barreira, não a garantia (B10, sobre Upstash Redis desde
+   * 31/08/2026 — compartilhado entre TODAS as instâncias, fail-closed nesta
+   * rota por ser `kind: "write"` em `EXPORT_RATE_LIMIT`/`CLINIC_EXPORT_RATE_LIMIT`).
+   * O teto que de fato vale é o durável no Postgres, imposto depois desta
+   * guarda (`isPatientExportWithinLimit` / `reserveClinicExportSlot`) — ele é
+   * quem sobrevive mesmo que este primeiro filtro falhe de algum jeito. A
+   * chave inclui o tenant: o teto é da clínica, não da pessoa — trocar de
    * usuário não zera o contador.
    */
   const limit = kind === "clinic" ? CLINIC_EXPORT_RATE_LIMIT : EXPORT_RATE_LIMIT;
-  if (!rateLimit(`export:${kind}:${ctx.tenantId}`, limit)) {
+  if (!(await rateLimit(`export:${kind}:${ctx.tenantId}`, limit))) {
     return { ok: false, error: RATE_LIMIT_MESSAGES[kind] };
   }
   return { ok: true, ctx };

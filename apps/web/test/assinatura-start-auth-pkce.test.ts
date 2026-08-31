@@ -233,10 +233,11 @@ describe("o freio de laço protege a cota do médico NO PROVEDOR", () => {
      * Um laço aqui queima a cota do médico NO PROVEDOR DELE — e quem para de
      * conseguir assinar é ele, num limite que o nosso suporte não zera.
      *
-     * ⚠️ O `rateLimit` deste projeto é em MEMÓRIA e a app roda em serverless:
-     * entre instâncias ele não vale. É freio de laço acidental e de script
-     * ingênuo, não de atacante distribuído — e está escrito assim no código
-     * para a próxima sessão não o confundir com garantia.
+     * ✅ Desde 31/08/2026 (B10) o `rateLimit` roda sobre Upstash Redis em
+     * produção — compartilhado entre instâncias, não mais um `Map` por
+     * processo. Este teste não configura as envs do Upstash, então mede o
+     * fallback local (mesmo `Map`, ver docblock de `lib/rate-limit.ts`), que
+     * continua correto para uma suíte de processo único.
      */
     const { enviadoAoPsc } = montarBancada();
 

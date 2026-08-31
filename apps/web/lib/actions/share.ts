@@ -222,7 +222,26 @@ export async function validateShareAccess(
 
   const hdrs = await headers();
   const ip = (hdrs.get("x-forwarded-for") ?? "local").split(",")[0]!.trim();
-  if (!rateLimit(`share:${token.slice(0, 8)}:${ip}`, { max: 8, windowMs: 15 * 60_000 })) {
+  /*
+   * "read"/fail-open — decisão do DONO em 31/08/2026, sobre o julgamento
+   * original (que era fail-closed; ver histórico do git para o raciocínio
+   * completo).
+   *
+   * ⚠️ CONSEQUÊNCIA CONHECIDA E ACEITA: esta rota não tem sessão, e este é o
+   * ÚNICO freio contra um script tentando `token`+`secondFactor` em sequência
+   * para acessar documento clínico de um paciente pelo link público — não há
+   * CAPTCHA nem segunda camada. Com fail-open, uma queda do Upstash reabre
+   * essa janela de força bruta sobre PHI enquanto durar a queda. Risco aceito
+   * pelo dono em troca de não derrubar o acesso legítimo ao link durante uma
+   * instabilidade do Redis.
+   */
+  if (
+    !(await rateLimit(`share:${token.slice(0, 8)}:${ip}`, {
+      max: 8,
+      windowMs: 15 * 60_000,
+      kind: "read",
+    }))
+  ) {
     return { ok: false, error: "Muitas tentativas. Aguarde alguns minutos." };
   }
 

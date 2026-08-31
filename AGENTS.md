@@ -1138,8 +1138,10 @@ Ecossistema: `conserta-design-ruim` · `acessibilidade` · `anima-ai` ·
   - **IA**: preferir Gemini (chave gratuita) ao Anthropic enquanto não
     houver crédito. `LLM_ADAPTER` controla, e o kill-switch tem precedência
     (B7).
-  - Rate limit em memória (`Map`) é dívida conhecida; a troca prevista é
-    Upstash Redis, que tem free tier.
+  - Rate limit em memória (`Map`) era dívida conhecida (B10, D121 de
+    `SPEC-ASSISTENTE-IA`); trocado por Upstash Redis (free tier) em
+    31/08/2026 nos dois apps (`fix/admin-rate-limit-upstash` e
+    `fix/web-rate-limit-upstash`, nenhuma das duas mergeada ainda).
 - **Compliance**: LGPD + dado de saúde (art. 5º, II) · CFM 1.821/2007
   (prontuário, 20 anos) · CFM 2.381/2024 (documento eletrônico) ·
   ICP-Brasil / Lei 14.063/2020 para assinatura.

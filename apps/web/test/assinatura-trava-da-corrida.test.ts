@@ -43,9 +43,12 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════
  * ⚠️ O `rateLimit` É O REAL, NÃO UM DUBLÊ
  *
- * Ele guarda estado num `Map` de módulo. `vi.resetModules()` em cada bancada dá
- * um `Map` novo — é o que torna o AC-4.2.9 mensurável sem inventar um contador
- * paralelo, e é também o que garante que um caso não envenene o seguinte.
+ * Desde 31/08/2026 (B10) ele roda sobre Upstash Redis em produção — mas esta
+ * suíte não configura `UPSTASH_REDIS_REST_URL`/`TOKEN`, então cai no MESMO
+ * fallback local em `Map` de módulo que sempre existiu (ver docblock de
+ * `lib/rate-limit.ts`). `vi.resetModules()` em cada bancada dá um `Map` novo
+ * — é o que torna o AC-4.2.9 mensurável sem inventar um contador paralelo, e
+ * é também o que garante que um caso não envenene o seguinte.
  */
 
 const TENANT = "org_1";

@@ -300,24 +300,45 @@ export interface ListSupportTicketsResult {
   podeAbrir: boolean;
 }
 
-/** Teto de chamados abertos por usuário por hora — não vira canal de flood. */
-export const SUPPORT_CREATE_RATE_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 } as const;
+/**
+ * Teto de chamados abertos por usuário por hora — não vira canal de flood.
+ * `kind: "write"` (rate-limit sobre Upstash, 31/08/2026): cada chamado
+ * aberto entra na fila do suporte; um laço automatizado não pode continuar
+ * enfileirando por causa de um Upstash fora do ar.
+ */
+export const SUPPORT_CREATE_RATE_LIMIT = {
+  max: 5,
+  windowMs: 60 * 60 * 1000,
+  kind: "write",
+} as const;
 
 /**
  * Teto de RESPOSTAS por usuário. Mais folgado que o de abertura de propósito: a
  * conversa é o caminho desejado do produto (quanto mais contexto o suporte
  * recebe, menos ida e volta), e o custo de uma mensagem numa thread que já
  * existe é uma linha. O piso existe só contra laço automatizado.
+ * `kind: "write"`: cada resposta manda e-mail para a clínica — o mesmo
+ * motivo que torna `ADMIN_SUPPORT_REPLY_LIMIT` fail-closed no painel.
  */
-export const SUPPORT_REPLY_RATE_LIMIT = { max: 20, windowMs: 5 * 60 * 1000 } as const;
+export const SUPPORT_REPLY_RATE_LIMIT = {
+  max: 20,
+  windowMs: 5 * 60 * 1000,
+  kind: "write",
+} as const;
 
 /**
  * Teto de LEITURA da listagem. A `api_spec` prevê 429 aqui também: a listagem é
  * uma server action, ou seja, um endpoint HTTP como qualquer outro — sessão
  * roubada não pagina a tabela inteira em laço. O número é alto porque navegar
  * entre páginas e filtros é uso normal.
+ * `kind: "read"`: é listagem — se o Upstash cair, degradar (sem teto por
+ * alguns minutos) é preferível a travar a tela de chamados do usuário.
  */
-export const SUPPORT_LIST_RATE_LIMIT = { max: 120, windowMs: 60 * 1000 } as const;
+export const SUPPORT_LIST_RATE_LIMIT = {
+  max: 120,
+  windowMs: 60 * 1000,
+  kind: "read",
+} as const;
 
 /**
  * Entrada da resposta do ADMIN da Zyma (feature 4.3 / SPEC-ADMIN-OPERACAO

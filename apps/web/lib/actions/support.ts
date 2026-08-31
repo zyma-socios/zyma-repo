@@ -112,7 +112,7 @@ export async function createSupportTicket(
       code: "SEM_PERMISSAO",
     };
   }
-  if (!rateLimit(`suporte-abrir:${ctx.userId}`, SUPPORT_CREATE_RATE_LIMIT)) {
+  if (!(await rateLimit(`suporte-abrir:${ctx.userId}`, SUPPORT_CREATE_RATE_LIMIT))) {
     return {
       ok: false,
       error:
@@ -231,7 +231,7 @@ export async function listSupportTickets(
       code: "SEM_PERMISSAO",
     };
   }
-  if (!rateLimit(`suporte-listar:${ctx.userId}`, SUPPORT_LIST_RATE_LIMIT)) {
+  if (!(await rateLimit(`suporte-listar:${ctx.userId}`, SUPPORT_LIST_RATE_LIMIT))) {
     return { ok: false, error: "Muitas consultas seguidas. Aguarde um instante.", code: "LIMITE" };
   }
 
@@ -359,7 +359,7 @@ export async function replySupportTicket(
       code: "SEM_PERMISSAO",
     };
   }
-  if (!rateLimit(`suporte-responder:${ctx.userId}`, SUPPORT_REPLY_RATE_LIMIT)) {
+  if (!(await rateLimit(`suporte-responder:${ctx.userId}`, SUPPORT_REPLY_RATE_LIMIT))) {
     return {
       ok: false,
       error: "Muitas mensagens em sequência. Aguarde um instante e tente de novo.",
