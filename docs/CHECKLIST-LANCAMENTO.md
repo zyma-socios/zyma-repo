@@ -44,7 +44,7 @@
 - [ ] E-mails `privacidade@` e `contato@zymamed.com.br` — já impressos no site e no texto legal. **Não precisa pagar caixa por endereço:** use aliases com encaminhamento para uma caixa só (o **Cloudflare Email Routing é grátis** e faz exatamente isso). Assim os dois endereços dedicados existem e caem numa inbox monitorada — mais barato que a ideia de um `company@` único, e melhor, porque o texto legal referencia `privacidade@` como canal do DPO.
 - [ ] Formulário de contato: trocar `EMAIL_FROM` para o domínio verificado no Resend (hoje preso em `onboarding@resend.dev`, que só entrega para a própria conta).
 - [ ] `RESEND_API_KEY` de produção configurada.
-- [ ] **DMARC de `zymaclinic.com.br` em `p=reject` antes do primeiro cliente** (hoje `p=none` — só monitora, não bloqueia nada). Sem isso, qualquer um pode mandar e-mail se passando por `@zymaclinic.com.br` e o provedor do destinatário entrega do mesmo jeito. Rotina:
+- [ ] **DMARC de `zymaclinic.com.br` em `p=reject` antes do primeiro cliente** (hoje `p=none` — só monitora, não bloqueia nada). Sem isso, qualquer um pode mandar e-mail se passando por `@zymaclinic.com.br` e o provedor do destinatário entrega do mesmo jeito. ⏳ **EM ANDAMENTO desde 31/08/2026**: cadastro no Postmark DMARC Digests feito, TXT do `rua=` editado na Cloudflare, Postmark verificando o DNS (até 24h). Ainda em `p=none` — o relógio de ~2+2 semanas de relatórios limpos só começa a contar depois da verificação. Rotina:
   - [ ] Trocar `rua=mailto:zymamed@gmail.com` por um analisador de relatório (Postmark DMARC Digests ou URIports, grátis) — os XMLs brutos não são legíveis à mão.
   - [ ] Confirmar nos relatórios que o SPF do **root** `zymaclinic.com.br` (hoje só `include:_spf.mx.cloudflare.net`, não cobre o Resend) não está quebrando o alinhamento do `EMAIL_FROM=naoresponda@zymaclinic.com.br` — se estiver, o DKIM tem que estar cobrindo sozinho, e é isso que os relatórios provam.
   - [ ] Duas semanas de relatórios limpos → subir para `p=quarantine`.
@@ -52,8 +52,8 @@
 
 ### A4. Segurança de banco [Fabio, curto]
 
-- [ ] Confirmar que a senha do papel `zyma_app` foi criada (o `provision-app-role.sql` provisiona o papel, mas criar com senha é passo manual).
-- [ ] Rotação do owner do Neon, se ainda não feita (pendência de segurança desde a Onda 1).
+- [x] Confirmar que a senha do papel `zyma_app` foi criada — ✅ **31/08/2026**: `db:check-grants` rodou contra produção e provou os grants reais nas 18 tabelas do allowlist.
+- [x] Rotação do owner do Neon — ✅ **31/08/2026, feita pelo dono** (motivada por um vazamento acidental da senha antiga num comando de diagnóstico; risco fechado).
 
 ### A6. 🔴 A assinatura ICP nunca foi vista funcionando [precisa de um MÉDICO]
 
@@ -200,9 +200,9 @@ resgate de foco em 4 cenários · 9 paradas de tabulação na ordem do DOM.
 
 ### A5. Deploy [Código + Fabio]
 
-- [ ] Dois projetos na Vercel: site no domínio raiz, app em `dashboard.`.
-- [ ] Envs de produção nos dois: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL`, Stripe, Resend, banco, e — para a IA — `ANTHROPIC_API_KEY` e `DEEPGRAM_API_KEY` (sem a Deepgram, a transcrição é falsa e o LLM estrutura texto inventado).
-- [ ] Migrations aplicadas em produção via `migrate deploy` (o baseline foi reconstruído no Épico 15; o `db push` acabou).
+- [x] **TRÊS projetos na Vercel** (a lista original só previa dois — o admin não existia ainda quando isto foi escrito): site no domínio raiz, `web` em `dashboard.`, e ✅ **31/08/2026: `admin` criado e deployado em `admin.zymaclinic.com.br`**, primeiro login funcionando (2FA/TOTP provisionado).
+- [x] Envs de produção nos três — confirmado no ar após o deploy de 31/08.
+- [x] Migrations aplicadas em produção via `migrate deploy` — ✅ **31/08/2026**: as quatro pendentes do ICP (sprints 3–5) + o `grant-admin-write.sql` (inclusive o GRANT novo de `SignatureAttempt` para `zyma_admin`) foram aplicadas. `migrate status` conferido antes de aplicar, como o item 🙋 abaixo pedia.
 
   > 🔴 **BLOQUEIO DE DEPLOY DO ÉPICO ICP — quatro migrations e um GRANT estão em DEV e não em produção, e DUAS delas derrubam TODA assinatura.** Escrito aqui em 29/08/2026, no fechamento do sprint 4 da `SPEC-ICP-CERTILLION`, porque a linha genérica acima nunca nomeou nenhuma — e migration que ninguém nomeia é migration que ninguém confere. **Atualizado em 30/08/2026** no fechamento do sprint 5: entraram a quarta migration e a linha do GRANT.
   >
@@ -245,10 +245,10 @@ resgate de foco em 4 cenários · 9 paradas de tabulação na ordem do DOM.
 ## C. Não bloqueia, mas trate cedo
 
 - [ ] **Integrar o lembrete por WhatsApp do JV** [Código, com o JV]. Está **pronto e testado por ele** — lembrete antes e depois da consulta, com interatividade para remarcar. Nas branches `feature/whatsapp-lembretes` e `feature/whatsapp-embedded-signup`, **não mergeado de propósito**. ⚠️ As branches adicionam colunas (`Appointment.updatedAt`, `Consent.scope`/`revokedAt`) via **SQL cru + `db:rls`**, não por migration — os dois arquivos estão em `packages/db/prisma/sql/`. Mergear como está **reintroduz o drift banco↔repo que o Épico 15 eliminou**. Ao integrar: converter os dois SQLs em migrations versionadas, e reconciliar as branches (que saíram de um estado anterior) com tudo dos Épicos 13–27. A integração é a parte cara, não o feature.
-- [ ] **Rate limit em memória do painel de cupons — decidir antes de a chave do Stripe virar `rk_live_`** [Fabio decide]. O `security-auditor` sustenta **dívida registrada, não bloqueio**, e deixou a frase para o dono decidir com o número na mão: *"o teto de 10 criações por 5 minutos vale por **instância do servidor**, não por pessoa: com o painel em duas instâncias na Vercel, o teto real é 20. Antes do sprint 4 isso protegia cota de e-mail; agora protege **criação de desconto em cobrança real**. Gatilho que reverte: trocar por Upstash Redis antes de a chave do Stripe virar `rk_live_`, ou no primeiro incidente de volume inesperado."* A dívida do `Map` já está registrada em termos gerais no AGENTS.md (Restrições); o que muda aqui é **o que ele passou a proteger**. Mesma raiz do **B38** e do **B45**.
+- [x] **Rate limit em memória → Upstash Redis** [Fabio decidiu antecipar]. ✅ **FEITO em 31/08/2026** (B10), nos DOIS apps (`admin` e `web`), não só no painel de cupons — 42 call-sites no total, cada um com `kind: "read"|"write"` (fail-closed em dinheiro/segurança, fail-open com aviso em leitura degradável). O teto agora vale entre instâncias de verdade. Duas rotas (`share.ts` do link público, `signature.ts:auth` do handshake com o PSC) viraram fail-open por decisão explícita do dono, ciente da consequência registrada em cada comentário do código. Mesma raiz do **B38** e do **B45**.
 - [ ] **Aprovação da API da Meta** [JV, prazo externo]. Teste com mensagem real depende de aprovar o texto do lembrete e ter um número dedicado na Meta — leva dias. Mesmo relógio externo da BRy. Lembrete é pós-MVP e não bloqueia o lançamento, mas o relógio já corre.
 - [ ] **Arquitetura do WhatsApp** [decisão, reunião]. Número próprio da Zyma vs. por clínica, e como fica o token. O JV tem as opções documentadas — decidir na reunião.
-- [x] **`CRON_SECRET` na Vercel — o agendador da purga** [Fabio]. ✅ **Criada pelo dono em 22/08/2026**, declarado por ele na sessão. ⚠️ **Marcado por declaração, não por medição** — eu não tenho acesso ao painel da Vercel, e este checklist já mentiu uma vez por `[x]` sem prova. **A prova cabe num comando**, e vale rodar depois do primeiro deploy de produção (o cron só existe a partir dele, porque vive no `vercel.json`):
+- [x] **`CRON_SECRET` na Vercel — o agendador da purga** [Fabio]. ✅ **Criada pelo dono em 22/08/2026**, declarado por ele na sessão. 🙋 **AINDA marcado por declaração, não por medição** — o primeiro deploy real de produção aconteceu em 31/08/2026 (o mesmo que subiu o rate-limit/Upstash), então a prova abaixo já é RODÁVEL agora — ninguém rodou ainda:
   ```bash
   curl -H "Authorization: Bearer $CRON_SECRET" "$URL/api/worker/purge-assistant?ensaio=1"
   ```
