@@ -85,6 +85,30 @@ const adminEnvSchema = z.object({
       }
       return n;
     }),
+  // Upstash Redis (REST) — backing store do rate-limit (`lib/rate-limit.ts`),
+  // desde 31/08/2026. OBRIGATÓRIA em produção: o painel protege ação com
+  // dinheiro real (cupom, financeiro) e não deveria subir com o teto por
+  // instância que o Map em memória tinha (dívida fechada por esta troca).
+  // OPCIONAL em dev/test: sem as duas envs, `rate-limit.ts` cai num limitador
+  // local em memória — aceitável ali porque dev/test roda um processo só (a
+  // dívida é especificamente sobre MÚLTIPLAS instâncias serverless).
+  UPSTASH_REDIS_REST_URL: z
+    .string()
+    .url("deve ser uma URL válida")
+    .optional()
+    .refine(
+      (v) => process.env.NODE_ENV !== "production" || (v !== undefined && v.length > 0),
+      "obrigatória em produção — o rate-limit do painel protege ação com dinheiro real e não " +
+        "pode subir sem backing store durável (lib/rate-limit.ts)",
+    ),
+  UPSTASH_REDIS_REST_TOKEN: z
+    .string()
+    .min(1, "obrigatória")
+    .optional()
+    .refine(
+      (v) => process.env.NODE_ENV !== "production" || (v !== undefined && v.length > 0),
+      "obrigatória em produção — ver UPSTASH_REDIS_REST_URL (lib/rate-limit.ts)",
+    ),
 });
 
 /** Tipo das envs já validadas. */
