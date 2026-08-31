@@ -1,4 +1,4 @@
-# Medicine — Prontuário assistido por IA (multi-tenant)
+# Zyma — Prontuário assistido por IA (multi-tenant)
 
 Monorepo Turborepo (pnpm) da plataforma de prontuário médico assistido por IA,
 multi-tenant e isolado por clínica via **Row-Level Security (RLS)** no Postgres.
