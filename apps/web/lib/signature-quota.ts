@@ -2,7 +2,9 @@
 
 /*
  * ⚠️ `"use server"` e não `import "server-only"`: quem chama `podeAssinar` é o
- * PAINEL, que é componente de cliente — o item 3 do caso positivo da 4.3 pede a
+ * PAINEL, que é componente de cliente (e, desde o conserto S1, também o
+ * `portaoDeCobranca` das actions — servidor puro, que não paga nada por isto)
+ * — o item 3 do caso positivo da 4.3 pede a
  * checagem ANTES de o lote começar, e essa decisão é tomada no navegador. Com
  * `server-only` o import quebraria o build do cliente; como server action, o
  * corpo continua 100% no servidor e o cliente só carrega a referência.
@@ -89,17 +91,23 @@ type DependenciasDeServidor = Awaited<ReturnType<typeof dependenciasDeServidor>>
  * cabem — recusar inteiro dizendo o número é o que deixa o médico escolher.
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * ⚠️ LEITURA POR ANTECIPAÇÃO, E A JANELA É DECLARADA
+ * ⚠️ LEITURA POR ANTECIPAÇÃO NO PAINEL, REAVALIAÇÃO POR ATO NO SERVIDOR (S1)
  *
- * Cada contagem roda numa transação (um `count` é um snapshot consistente —
- * "contar em transação", caso alternativo da SPEC), mas entre esta resposta e
- * o ato cobrado existe uma janela: dois lotes simultâneos na borda do teto
- * podem estourar por ATÉ o tamanho de um lote (≤ 4). A SPEC aceita ("estourar
- * por 1 é aceitável, por 50 não") e quem limita o pior caso é o rate limit da
- * 4.2 (20/5min por médico, Q5 — ortogonal a esta franquia, não fundi-los).
- * Fechar a janela por completo exigiria serializar a contagem com o ato
- * cobrado dentro da orquestração da 4.1 — um segundo ponto de contato que o
- * fatiamento do sprint proíbe de propósito.
+ * A chamada do PAINEL (`podeAssinar(lote)`) é antecipada — UX, e só UX. A
+ * garantia de servidor da INV-1 é a REAVALIAÇÃO `podeAssinar(1)` dentro do
+ * `antesDeCobrar` da orquestração (`portaoDeCobranca`, em
+ * `lib/actions/signature.ts`), uma linha acima da chamada que cobra — conserto
+ * do S1 do gate `verificar-seguranca:full` do sprint 5, decidido pelo dono em
+ * 30/08/2026. (O texto anterior deste bloco dizia que o fatiamento proibia
+ * esse segundo ponto de contato; a decisão do dono o autorizou, e ele é o
+ * ÚNICO além da mensagem no resumo do lote.)
+ *
+ * A janela residual é a de DOIS atos simultâneos entre a contagem de cada um e
+ * a própria cobrança: estouro máximo = nº de atos em voo na borda (≤ 1 por
+ * corrida de par). Cada contagem roda numa transação (snapshot consistente —
+ * "contar em transação", caso alternativo da SPEC), a SPEC aceita ("estourar
+ * por 1 é aceitável, por 50 não") e o rate limit da 4.2 (20/5min por médico,
+ * Q5 — ortogonal a esta franquia, não fundi-los) limita o pior caso.
  *
  * ═══════════════════════════════════════════════════════════════════════════
  * ⛔ NÃO É O TETO CONTRA ABUSO

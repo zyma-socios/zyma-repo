@@ -11,6 +11,7 @@ import {
   SignProntuarioSchema,
   StartSignatureAuthSchema,
   can,
+  mensagemDeTetoDoPlano,
   mensagemSemCreditoNoPsc,
   type TemplateSection,
 } from "@repo/contracts";
@@ -53,6 +54,7 @@ import {
   tomarTravaDaAssinatura,
 } from "@/lib/trava-da-assinatura";
 import { rateLimit } from "@/lib/rate-limit";
+import { podeAssinar } from "@/lib/signature-quota";
 import { safeInternalPath } from "@/lib/redirect";
 import { renderProntuarioPdf } from "@/lib/pdf";
 
@@ -170,6 +172,65 @@ const TETO_DE_ASSINATURAS = { max: 20, windowMs: 5 * 60_000 } as const;
  */
 function portaoDeAssinatura(userId: string): () => boolean {
   return () => rateLimit(`signature:sign:${userId}`, TETO_DE_ASSINATURAS);
+}
+
+/**
+ * A FRANQUIA ESGOTADA NO INSTANTE DO ATO COBRADO (INV-1, conserto do S1 do gate
+ * `verificar-seguranca:full` do sprint 5).
+ *
+ * `DomainError` de propósito: a mensagem é a frase de PRODUTO que nasce em
+ * `@repo/contracts` (teto de plano manda AMPLIAR; teto global NÃO vende
+ * upgrade) e `friendlySignatureError` a entrega verbatim ao médico — esse é o
+ * contrato da classe. Não é exportada: quem decide a recusa é o portão abaixo,
+ * e o painel continua decidindo pela `mensagem` de `podeAssinar(lote)`.
+ */
+class SignatureQuotaExceededError extends DomainError {
+  constructor(mensagem: string) {
+    super("signature.franquia_esgotada", mensagem);
+  }
+}
+
+/**
+ * O portão COMPLETO do ato cobrado: rate limit (4.2) E franquia (5.1), na mesma
+ * guarda que a orquestração invoca uma linha acima da chamada que cobra.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 POR QUE A FRANQUIA É REAVALIADA AQUI (S1 do gate de segurança, decisão do
+ * dono em 30/08/2026)
+ *
+ * `podeAssinar(lote)` no painel é UX — server action invocável por qualquer
+ * cliente autenticado. Um médico que chame `signDocument` direto, com o teto
+ * tomado, era cobrado assim mesmo: a INV-1 ("nenhuma assinatura é cobrada
+ * acima do teto — nem do plano, nem do global") só valia para quem entrava
+ * pela UI. Reavaliar `podeAssinar(1)` DENTRO do `antesDeCobrar` serializa a
+ * contagem com o ato cobrado — e fecha, de quebra, a janela de concorrência
+ * do disjuntor global (S3 do mesmo gate) para o tamanho de UM ato.
+ *
+ * ⚠️ COMPÕE com o rate limit, não o substitui (Q5: um é anti-abuso por minuto,
+ * o outro é franquia por mês). E é POR ATO (`1`), não por lote: o painel já
+ * recusou o lote que não cabe inteiro (INV-3); aqui é a última linha de
+ * defesa, no menor delta possível.
+ *
+ * ⚠️ AS DUAS RECUSAS TÊM CLASSES DE FRASE DIFERENTES, e é por isso que a
+ * franquia LANÇA em vez de devolver `false`: o `false` deste portão vira
+ * `SignatureRateLimitedError` ("aguarde alguns minutos e assine de novo") na
+ * orquestração — mentira para quem estourou o teto, porque repetir não muda o
+ * teto. A recusa de franquia sobe com a frase de `@repo/contracts` que
+ * `podeAssinar` já escolheu (plano → amplie; global → sem upgrade).
+ */
+function portaoDeCobranca(ctx: AppContext): () => Promise<boolean> {
+  const rate = portaoDeAssinatura(ctx.userId);
+  return async () => {
+    if (!rate()) return false;
+    const franquia = await podeAssinar(1);
+    if (!franquia.ok) {
+      /* O fallback nunca roda (`ok: false` sempre carrega mensagem — contrato
+         de `decidirFranquiaDeAssinatura`); existe porque o tipo da fronteira a
+         declara opcional, e a classe certa do fallback é a do teto de plano. */
+      throw new SignatureQuotaExceededError(franquia.mensagem ?? mensagemDeTetoDoPlano(1, 0));
+    }
+    return true;
+  };
 }
 
 /**
@@ -742,7 +803,7 @@ export async function signDocument(input: unknown): Promise<ActionResult> {
       profile: SIGNATURE_PROFILE_BY_KIND[doc.kind],
       adapter: adapterEmUso(),
       alias: doc.kind.toLowerCase(),
-      antesDeCobrar: portaoDeAssinatura(ctx.userId),
+      antesDeCobrar: portaoDeCobranca(ctx),
     });
 
     const signedKey = `signed/${ctx.tenantId}/${doc.patientId}/${doc.id}.pdf`;
@@ -1428,7 +1489,7 @@ export async function signProntuario(input: unknown): Promise<ActionResult> {
         profile: SIGNATURE_PROFILE_BY_KIND.PRONTUARIO,
         adapter: adapterEmUso(),
         alias: "prontuario",
-        antesDeCobrar: portaoDeAssinatura(ctx.userId),
+        antesDeCobrar: portaoDeCobranca(ctx),
         /* O passo cobrado voltou — ver a declaração da variável. */
         aoCobrar: podePousarAPartirDeAgora,
       }),
