@@ -558,19 +558,22 @@ export async function startSignatureAuth(
    * ✅ DÍVIDA FECHADA EM 31/08/2026 (B10): `rateLimit` roda sobre Upstash
    * Redis — o freio agora vale entre instâncias, não só dentro de uma.
    *
-   * `kind: "write"`/fail-closed — julgamento próprio (esta rota não gasta
-   * crédito de assinatura, só inicia o handshake OAuth com o PSC): mesmo
-   * sem dinheiro em jogo diretamente, é a família da assinatura (⚠️ zona de
-   * "cuidado redobrado" do S1/INV-1), e o que ela protege é externo ao nosso
-   * controle — a cota de `/authorize` do PSC por CPF (R7, ~80/min). Deixar
-   * passar sem teto durante uma queda do Upstash arrisca queimar essa cota
-   * do lado do médico, num limite que o nosso suporte não zera.
+   * `kind: "read"`/fail-open — decisão do DONO em 31/08/2026, sobre o
+   * julgamento original (que era fail-closed; ver histórico do git).
+   *
+   * ⚠️ CONSEQUÊNCIA CONHECIDA E ACEITA: esta rota não gasta crédito de
+   * assinatura, só inicia o handshake OAuth com o PSC — e o que este freio
+   * protege é externo ao nosso controle: a cota de `/authorize` do PSC por
+   * CPF (R7, ~80/min). Com fail-open, uma queda do Upstash deixa passar sem
+   * teto durante a instabilidade, arriscando queimar a cota do PSC do lado
+   * do médico (limite que o nosso suporte não zera). Risco aceito em troca
+   * de não travar a conexão do certificado durante uma queda do Redis.
    */
   if (
     !(await rateLimit(`signature:auth:${ctx.userId}`, {
       max: 6,
       windowMs: 5 * 60_000,
-      kind: "write",
+      kind: "read",
     }))
   ) {
     return {
