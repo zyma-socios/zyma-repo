@@ -253,9 +253,26 @@ export const RequestPatientExportSchema = z.object({
 /** Janela de validade do artefato gerado. Curta: o pacote é PHI. */
 export const EXPORT_LINK_TTL_SECONDS = 15 * 60;
 
-/** Teto de exports por clínica na janela — export é vetor de exfiltração. */
-export const EXPORT_RATE_LIMIT = { max: 5, windowMs: 60 * 60 * 1000 } as const;
-export const CLINIC_EXPORT_RATE_LIMIT = { max: 1, windowMs: 24 * 60 * 60 * 1000 } as const;
+/**
+ * Teto de exports por clínica na janela — export é vetor de exfiltração.
+ *
+ * `kind: "write"` (fail-closed no rate-limit sobre Upstash, 31/08/2026): um
+ * zip do prontuário inteiro é o pior raio de alcance do sistema num único
+ * arquivo — se o backing store do rate-limit cair, a barreira do `Map`/Redis
+ * não pode virar "sem barreira nenhuma" só porque é a PRIMEIRA das duas
+ * camadas (a durável, no Postgres, é a garantia — ver `guard()` em
+ * `apps/web/lib/actions/clinical-export.ts`).
+ */
+export const EXPORT_RATE_LIMIT = {
+  max: 5,
+  windowMs: 60 * 60 * 1000,
+  kind: "write",
+} as const;
+export const CLINIC_EXPORT_RATE_LIMIT = {
+  max: 1,
+  windowMs: 24 * 60 * 60 * 1000,
+  kind: "write",
+} as const;
 
 /**
  * Payload do job de export da clínica. Só o id: o worker relê tudo do banco
