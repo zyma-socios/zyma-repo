@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Redis } from "@upstash/redis";
+import {
+  ADMIN_COUPON_LIST_LIMIT,
+  ADMIN_COUPON_WRITE_LIMIT,
+  __setRedisClientForTest,
+  rateLimit,
+} from "@/lib/rate-limit";
 
 /**
  * SABOTAGEM DOS CUPONS (Sprint 4) — GATE `testar-sistema:falhas`.
@@ -14,6 +21,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *   3. CREDENCIAL RECUSADA (`authentication_error`) — alerta explícito, não
  *      crash silencioso e não indistinguível de "o Stripe caiu".
  *   4. O ÓRFÃO DA D51 — o Stripe cria e a auditoria falha.
+ *   8. UPSTASH FORA (31/08/2026) — a política fail-closed (escrita) × fail-open
+ *      (leitura), e a propriedade que a troca do Map em memória por Redis
+ *      existe para garantir: duas "instâncias" do cliente Upstash apontando
+ *      para o MESMO backing store enxergam o MESMO balde (ver bloco no fim do
+ *      arquivo, "SABOTAGEM 8").
  *
  * ─────────────────────────────────────────────────────────────────────────
  * A CONTA STRIPE FALSA TEM ESTADO — e é isso que torna o item 4 uma PROVA
@@ -1202,5 +1214,134 @@ describe("resposta malformada do Stripe", () => {
 
     // Falha inteira em vez de "achei 1 órfão" com metade da conta examinada.
     expect(r.ok).toBe(false);
+  });
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * SABOTAGEM 8 — A TROCA DO MAP EM MEMÓRIA POR UPSTASH REDIS (31/08/2026)
+ * ══════════════════════════════════════════════════════════════════════════
+ *
+ * Este bloco testa `rateLimit()` DIRETO (não via `createCoupon`), porque a
+ * propriedade sob prova é do PRÓPRIO limitador, não de uma action específica.
+ * `rate-limit.ts` continua sendo código REAL — nada dele é dublado — só o
+ * cliente Upstash injetado por `__setRedisClientForTest` (hook exportado só
+ * para teste) é falso, do mesmo jeito que `stripe` é dublado no resto do
+ * arquivo: a rede nunca é tocada, mas a lógica de decisão é a de produção.
+ *
+ * ⚠️ O DUBLÊ NÃO INTERPRETA O SCRIPT LUA. Ele reproduz em JS a MESMA
+ * semântica do `SLIDING_WINDOW_SCRIPT` (filtra pela janela, confere o teto,
+ * grava o hit) contra um `Map` compartilhado — é esse `Map` que faz o papel
+ * do Redis: dois clientes fake DIFERENTES, apontando para o MESMO `Map`,
+ * simulam duas instâncias serverless falando com o MESMO Upstash.
+ */
+describe("SABOTAGEM 8 — Upstash Redis: a dívida do Map por instância", () => {
+  afterEach(() => {
+    // Nunca deixar um cliente fake vazar para os testes de cima (que dependem
+    // do fallback local — sem isto, um teste rodado DEPOIS deste bloco
+    // herdaria o último cliente injetado aqui).
+    __setRedisClientForTest(null);
+  });
+
+  /**
+   * Reproduz a semântica do `SLIDING_WINDOW_SCRIPT` de `lib/rate-limit.ts`
+   * (ZREMRANGEBYSCORE + ZCARD + ZADD condicional) em JS puro, contra um `Map`
+   * passado por fora — é o `Map` que é o "Redis compartilhado" do teste.
+   */
+  function criarUpstashFake(store: Map<string, { score: number; member: string }[]>): Redis {
+    return {
+      eval: async (_script: string, keys: string[], args: (string | number)[]) => {
+        const key = keys[0]!;
+        const [now, windowMs, max, member] = args as [number, number, number, string];
+        const janela = (store.get(key) ?? []).filter((e) => now - e.score < windowMs);
+        if (janela.length >= max) {
+          store.set(key, janela);
+          return 0;
+        }
+        janela.push({ score: now, member });
+        store.set(key, janela);
+        return 1;
+      },
+    } as unknown as Redis;
+  }
+
+  /** Um cliente cujo `eval` sempre rejeita — simula o Upstash fora do ar. */
+  function criarUpstashIndisponivel(): Redis {
+    return {
+      eval: async () => {
+        throw new Error("connect ETIMEDOUT upstash-rest-endpoint");
+      },
+    } as unknown as Redis;
+  }
+
+  it("⚠️ A PROPRIEDADE QUE ESTA TROCA EXISTE PARA GARANTIR: duas instâncias, MESMO balde", async () => {
+    // O `Map` é o único estado compartilhado — representa o Redis único que
+    // TODAS as lambdas na Vercel enxergariam, ao contrário do `Map` antigo
+    // (um por processo).
+    const backingStoreCompartilhado = new Map<string, { score: number; member: string }[]>();
+    const instanciaLambdaA = criarUpstashFake(backingStoreCompartilhado);
+    const instanciaLambdaB = criarUpstashFake(backingStoreCompartilhado);
+
+    const chave = "cupom:criar:sab_upstash_duas_instancias";
+
+    // As dez primeiras passam pela "instância A" (ADMIN_COUPON_WRITE_LIMIT = 10/5min).
+    __setRedisClientForTest(instanciaLambdaA);
+    for (let i = 0; i < 10; i++) {
+      expect(await rateLimit(chave, ADMIN_COUPON_WRITE_LIMIT)).toBe(true);
+    }
+
+    // A 11ª bate na "instância B" — um processo serverless DIFERENTE. Com o
+    // Map antigo (um por processo) ela passaria, porque a instância B nunca
+    // teria visto as dez primeiras. Com o backing store compartilhado, ela
+    // enxerga o MESMO balde e recusa — a dívida fechada.
+    __setRedisClientForTest(instanciaLambdaB);
+    expect(await rateLimit(chave, ADMIN_COUPON_WRITE_LIMIT)).toBe(false);
+
+    // E uma chave DIFERENTE, na mesma instância B, não é afetada — o
+    // isolamento por chave sobrevive à troca de backing store.
+    expect(
+      await rateLimit("cupom:criar:sab_upstash_outra_chave", ADMIN_COUPON_WRITE_LIMIT),
+    ).toBe(true);
+  });
+
+  it("ESCRITA: Upstash fora do ar → RECUSA (fail-closed) — é dinheiro real", async () => {
+    __setRedisClientForTest(criarUpstashIndisponivel());
+
+    const permitido = await rateLimit(
+      "cupom:criar:sab_upstash_fail_closed",
+      ADMIN_COUPON_WRITE_LIMIT,
+    );
+
+    // Permitir ilimitado durante uma instabilidade do Upstash reabriria
+    // exatamente o buraco que a troca por Redis existe para fechar.
+    expect(permitido).toBe(false);
+  });
+
+  it("LEITURA: Upstash fora do ar → PERMITE com aviso (fail-open) — degradação aceita", async () => {
+    const avisoDeErro = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      __setRedisClientForTest(criarUpstashIndisponivel());
+
+      const permitido = await rateLimit(
+        "cupom:listar:sab_upstash_fail_open",
+        ADMIN_COUPON_LIST_LIMIT,
+      );
+
+      // Travar a listagem inteira do painel porque o contador de teto caiu é
+      // pior que deixar passar por alguns minutos, com aviso no log.
+      expect(permitido).toBe(true);
+      expect(avisoDeErro).toHaveBeenCalled();
+    } finally {
+      avisoDeErro.mockRestore();
+    }
+  });
+
+  it("sem Upstash configurado (dev/test), cai no limitador local — nenhuma rede tocada", async () => {
+    __setRedisClientForTest(null);
+
+    const chave = "cupom:criar:sab_upstash_fallback_local";
+    for (let i = 0; i < 10; i++) {
+      expect(await rateLimit(chave, ADMIN_COUPON_WRITE_LIMIT)).toBe(true);
+    }
+    expect(await rateLimit(chave, ADMIN_COUPON_WRITE_LIMIT)).toBe(false);
   });
 });
