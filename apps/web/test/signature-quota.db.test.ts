@@ -112,8 +112,31 @@ const T_GLOBAL_B = randomUUID();
 const T_LASTRO = randomUUID();
 /** teto 1 por override — a virada de mês no fuso da clínica (AC-5.1.7). */
 const T_FUSO = randomUUID();
+/** teto 1 por override — a sonda M21 (janela por `createdAt`, nunca `updatedAt`). */
+const T_JANELA = randomUUID();
+/** teto 1 por override — a corrida na borda do teto (achado A2 do gate de features). */
+const T_BORDA = randomUUID();
+/** sem override — só a linha-fronteira 9999 da view (conserto do A4). */
+const T_VIEW = randomUUID();
 
-const TENANTS = [T_TETO5, T_MANUAL, T_PLANO, T_GLOBAL_A, T_GLOBAL_B, T_LASTRO, T_FUSO];
+const TENANTS = [
+  T_TETO5,
+  T_MANUAL,
+  T_PLANO,
+  T_GLOBAL_A,
+  T_GLOBAL_B,
+  T_LASTRO,
+  T_FUSO,
+  T_JANELA,
+  T_BORDA,
+  T_VIEW,
+];
+
+/** Os alvos das chamadas DIRETAS às actions (S1 e A2). */
+const DOC_S1 = `doc-s1-${randomUUID()}`;
+const DOC_BORDA_1 = `doc-borda1-${randomUUID()}`;
+const DOC_BORDA_2 = `doc-borda2-${randomUUID()}`;
+const DOC_BORDA_3 = `doc-borda3-${randomUUID()}`;
 
 async function criarClinica(id: string, apelido: string): Promise<void> {
   await prisma.organization.create({
@@ -233,6 +256,99 @@ async function comoMedico(tenantId: string) {
   return { podeAssinar, alerta, fabricaDoPort };
 }
 
+/**
+ * Carrega `signDocument` — a ACTION de verdade — com o contexto de UM médico e
+ * o port da Certillion SUBSTITUÍDO pelo dublê recebido.
+ *
+ * ═══════════════════════════════════════════════════════════════════════════
+ * ☠️ O QUE FICA REAL, porque é o que se veio medir: `@repo/db` (o Postgres),
+ * `@/lib/entitlements`, `@/lib/signature-quota`, `@/lib/signature-attempt` (a
+ * orquestração inteira, com trava e retomada) e `@/lib/rate-limit`. O que sai:
+ * a sessão do app (não existe num runner), storage/fetch (o PDF é fixture),
+ * observabilidade, `next/cache` — e o PORT, que é a fronteira paga.
+ *
+ * ⚠️ O upload NÃO é o ato cobrado (acontece antes do portão e não gasta
+ * crédito); o que a recusa de franquia tem de garantir é ZERO chamadas a
+ * `requestSignature` — é ela que cobra (R2).
+ */
+async function comoAcaoDeAssinar(
+  tenantId: string,
+  port: Record<string, (...args: never[]) => unknown>,
+) {
+  vi.resetModules();
+  vi.doMock("@/lib/app-context", () => ({
+    requireAppContext: async () => ({
+      tenantId,
+      userId: MEDICO,
+      memberRole: "MEDICO",
+      userName: "Dra. Ana",
+      clinicName: "Clínica Zyma",
+    }),
+  }));
+  vi.doMock("next/cache", () => ({ revalidatePath: () => {} }));
+  vi.doMock("@/lib/observability", () => ({
+    captureIssue: vi.fn(async () => {}),
+    log: new Proxy(
+      {},
+      { get: () => ({ warn: () => {}, error: () => {}, info: () => {}, debug: () => {} }) },
+    ),
+  }));
+  vi.doMock("@/lib/scribe-services", () => ({
+    buildStorage: () => ({
+      getDownloadUrl: async () => ({ url: "https://bancada.invalid/origem.pdf" }),
+      putObject: async () => {},
+    }),
+  }));
+  /* O PDF de origem que a action baixa do storage — quatro bytes de fixture. */
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer,
+  }));
+  /*
+   * Dublê PARCIAL: `signatureProviders` e `lerCredencialDaSessao` continuam
+   * REAIS (substituí-los faria o caso provar a minha crença) — só a fábrica do
+   * port é trocada pelo dublê da rodada.
+   */
+  const real = await vi.importActual<typeof import("@/lib/signature")>("@/lib/signature");
+  vi.doMock("@/lib/signature", () => ({ ...real, buildSignature: () => port }));
+  const { signDocument } = await import("@/lib/actions/signature");
+  return signDocument;
+}
+
+/** Documento + sessão ATIVA do médico num tenant — a fixture das actions. */
+async function prepararAcao(tenantId: string, docIds: string[]): Promise<void> {
+  for (const id of docIds) {
+    await withTenant(tenantId, (tx) =>
+      tx.document.create({
+        data: {
+          id,
+          tenantId,
+          patientId: `pac-${randomUUID()}`,
+          kind: "RECEITA",
+          title: "Receita da bancada 5.1",
+          pdfKey: `bancada/${id}.pdf`,
+          createdBy: MEDICO,
+        },
+      }),
+    );
+  }
+  await withTenant(tenantId, (tx) =>
+    tx.signatureSession.create({
+      data: {
+        tenantId,
+        userId: MEDICO,
+        provider: "BIRDID",
+        status: "ATIVA",
+        expiresAt: new Date(Date.now() + 3600_000),
+        credential: {
+          accessToken: "tok-bancada",
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        },
+      },
+    }),
+  );
+}
+
 /** Resolve entitlements com os módulos frescos — para as âncoras de `source`. */
 async function resolver(tenantId: string) {
   vi.resetModules();
@@ -262,6 +378,9 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await criarClinica(T_GLOBAL_B, "globalb");
       await criarClinica(T_LASTRO, "lastro");
       await criarClinica(T_FUSO, "fuso");
+      await criarClinica(T_JANELA, "janela");
+      await criarClinica(T_BORDA, "borda");
+      await criarClinica(T_VIEW, "view");
 
       await porOverride(T_TETO5, 5);
       await porOverride(T_MANUAL, 10);
@@ -269,6 +388,19 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await porOverride(T_GLOBAL_B, 100);
       await porOverride(T_LASTRO, 10_000);
       await porOverride(T_FUSO, 1);
+      await porOverride(T_JANELA, 1);
+      await porOverride(T_BORDA, 1);
+
+      /* O médico da bancada vira linha REAL de `user`: `requireCrm` (o portão
+         de CRM da action) lê a tabela de auth de verdade — dublá-la esconderia
+         a action recusando antes de chegar à franquia. */
+      await owner.$executeRaw`
+        INSERT INTO "user" ("id","name","email","emailVerified","crm","createdAt","updatedAt")
+        VALUES (${MEDICO}, 'Dra. Ana', ${`${MEDICO}@bancada.zyma.invalid`}, true, 'CRM/SP 123456', now(), now())
+        ON CONFLICT ("id") DO NOTHING
+      `;
+      await prepararAcao(T_TETO5, [DOC_S1]);
+      await prepararAcao(T_BORDA, [DOC_BORDA_1, DOC_BORDA_2, DOC_BORDA_3]);
 
       /*
        * O consumo de T_TETO5, escrito para DISCRIMINAR a INV-4: cinco atos
@@ -313,6 +445,10 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       await owner.$executeRaw`DELETE FROM "TenantEntitlementOverride" WHERE "tenantId" = ANY(${TENANTS})`;
       await owner.$executeRaw`DELETE FROM "UsageCounter" WHERE "tenantId" = ANY(${TENANTS})`;
       await owner.$executeRaw`DELETE FROM "Subscription" WHERE "tenantId" = ANY(${TENANTS})`;
+      await owner.$executeRaw`DELETE FROM "SignatureSession" WHERE "tenantId" = ANY(${TENANTS})`;
+      await owner.$executeRaw`DELETE FROM "Document" WHERE "tenantId" = ANY(${TENANTS})`;
+      await owner.$executeRaw`DELETE FROM "AuditLog" WHERE "tenantId" = ANY(${TENANTS})`;
+      await owner.$executeRaw`DELETE FROM "user" WHERE "id" = ${MEDICO}`;
       await prisma.organization.deleteMany({ where: { id: { in: TENANTS } } });
       await owner.$disconnect();
       await prisma.$disconnect();
@@ -320,6 +456,7 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
 
     afterEach(() => {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
       process.env.SIGNATURE_MONTHLY_HARD_CAP = CAP_FOLGADO;
     });
 
@@ -545,6 +682,186 @@ describe.skipIf(!process.env.RUN_DB_TESTS)(
       `;
       const agosto = view.find((l) => l.period === "2026-08");
       expect(Number(agosto?.assinaturas ?? 0)).toBeGreaterThanOrEqual(2);
+    });
+
+    it("@spec:icp-certillion:AC-5.1.7 a linha-fronteira NÃO vaza para o mês seguinte da view — o delta de setembro é ZERO (conserto do A4)", async () => {
+      /*
+       * O caso acima confere que a linha ENTRA no mês da clínica; o achado A4
+       * do gate de features mediu que ele não conferia a outra metade — uma
+       * view que classificasse a fronteira no mês ERRADO continuaria verde,
+       * porque `2026-08 >= 2` não discrimina num agregado com ~74 linhas.
+       *
+       * Aqui o par de períodos é 9999 (a convenção da bancada do admin: fora
+       * da faixa real, nada mais escreve lá) e o tenant é DEDICADO (T_VIEW),
+       * para não mexer no groupBy exato do caso acima:
+       * 9999-09-01T01:30Z = 31/08/9999 22:30 em SP → AGOSTO da clínica,
+       * setembro do UTC. Uma view em UTC cru a classificaria em "9999-09".
+       */
+      await gravarTentativa(T_VIEW, {
+        cobrada: true,
+        status: "BAIXADA",
+        createdAt: new Date("9999-09-01T01:30:00.000Z"),
+      });
+      const view = await owner.$queryRaw<{ period: string; assinaturas: bigint }[]>`
+        SELECT v."period", v."assinaturas" FROM signature_monthly_consumption v
+        WHERE v."period" IN ('9999-08','9999-09')
+        ORDER BY v."period"
+      `;
+      const agosto = Number(view.find((l) => l.period === "9999-08")?.assinaturas ?? 0n);
+      const setembro = Number(view.find((l) => l.period === "9999-09")?.assinaturas ?? 0n);
+      // A linha pousou no mês DA CLÍNICA…
+      expect(agosto).toBeGreaterThanOrEqual(1);
+      // …e NÃO no mês do UTC: o delta de setembro tem de ser zero.
+      expect(setembro).toBe(0);
+    });
+
+    /* ── Sonda M21 — a janela é por `createdAt`, nunca `updatedAt` (Q6) ──── */
+
+    it("retentativa que cruza a virada NÃO devolve franquia: o consumo é por createdAt, e updatedAt movido não libera (sonda M21)", async () => {
+      /*
+       * `updatedAt` se move a cada retentativa/baixa; o docblock do produto
+       * declara o porquê do `createdAt` (Q6), e o gate de discriminação mediu
+       * que NENHUM teste o prendia (M21 sobreviveu a 92 casos verdes): as
+       * fixtures inserem tudo "hoje" e os dois campos nunca se separam.
+       *
+       * A linha abaixo nasce COBRADA agora (`createdAt` = agora) com o
+       * `updatedAt` já no mês seguinte — inserida por SQL cru do instrumento,
+       * porque o `@updatedAt` do client não deixaria. Sob a mutação, a
+       * contagem leria 0 pelo `updatedAt` e LIBERARIA com o teto de 1 tomado —
+       * dinheiro acima do teto (INV-1).
+       */
+      const agora = new Date();
+      const updatedAtNoMesSeguinte = new Date(
+        zonedNextMonthStart(agora).getTime() + 12 * 3600_000,
+      );
+      await owner.$executeRaw`
+        INSERT INTO "SignatureAttempt"
+          ("id","tenantId","userId","targetKind","targetId","sourceSha256",
+           "profile","adapter","status","transactionId","createdAt","updatedAt")
+        VALUES
+          (gen_random_uuid()::text, ${T_JANELA}, ${MEDICO}, 'DOCUMENT',
+           ${`doc-janela-${randomUUID()}`}, ${sha()}, 'AD_RB', 'mock', 'BAIXADA',
+           ${`tx-janela-${randomUUID()}`}, ${agora}, ${updatedAtNoMesSeguinte})
+      `;
+
+      const { podeAssinar } = await comoMedico(T_JANELA);
+      const r = await podeAssinar(1);
+      expect(r.ok).toBe(false); // M21 leria 0 pelo updatedAt e liberaria
+      expect(r.restante).toBe(0);
+    });
+
+    /* ── S1 do gate de segurança — a INV-1 é garantia de SERVIDOR ────────── */
+
+    it("@spec:icp-certillion:AC-5.1.3 a ACTION chamada DIRETO com o teto tomado é recusada no servidor, ANTES do ato cobrado (S1/INV-1)", async () => {
+      // Âncora: o teto 5 de T_TETO5 está TOMADO (soma direta pelo dono).
+      expect(await somaDiretaDoMes(T_TETO5)).toBe(5);
+
+      const cobrancas = { assinar: 0 };
+      const port = {
+        createAuthLink: async () => ({ url: "" }),
+        completeAuth: async () => ({ credential: {} }),
+        // O upload NÃO cobra e acontece antes do portão — pode rodar.
+        uploadDocument: async () => ({ documentHash: "dh-s1" }),
+        // O passo que COBRA: se rodar, o portão de servidor não existe.
+        requestSignature: async () => {
+          cobrancas.assinar += 1;
+          throw new Error("🔴 ATO COBRADO ACIMA DO TETO — a INV-1 continua só no cliente");
+        },
+        downloadDocument: async () => {
+          throw new Error("download sem cobrança");
+        },
+      };
+      const signDocument = await comoAcaoDeAssinar(T_TETO5, port);
+      const res = await signDocument({ documentId: DOC_S1 });
+
+      expect(res.ok).toBe(false);
+      if (res.ok) return;
+      // A frase INTEIRA da recusa é a de `@repo/contracts` — manda AMPLIAR O
+      // PLANO (repetir não muda o teto), nunca a do rate limit ("aguarde").
+      expect(res.error).toBe(
+        "A franquia de assinaturas digitais do plano acabou neste mês. " +
+          "Amplie o plano para continuar assinando — tentar de novo não muda o teto.",
+      );
+      expect(cobrancas.assinar, "🔴 o passo COBRADO rodou acima do teto").toBe(0);
+      // E nada novo foi cobrado: a soma direta continua 5.
+      expect(await somaDiretaDoMes(T_TETO5)).toBe(5);
+    });
+
+    /* ── A2 — a corrida na borda do teto, contra o Postgres ──────────────── */
+
+    it("@spec:icp-certillion:AC-5.1.3 duas assinaturas SIMULTÂNEAS com 1 vaga estouram no MÁXIMO por 1 — e o ato seguinte é recusado sem cobrar (A2)", async () => {
+      /*
+       * A régua é a da SPEC ("estourar por 1 é aceitável, por 50 não") — o
+       * caso alternativo que ficou sem execução até o achado A2. A barreira
+       * mora no UPLOAD (que vem antes do portão e não cobra): as duas
+       * execuções só seguem quando AMBAS chegaram — a disputa acontece
+       * provadamente na região da corrida, não em série por acidente.
+       */
+      expect(await somaDiretaDoMes(T_BORDA)).toBe(0); // teto 1 → exatamente 1 vaga
+
+      let chegaram = 0;
+      let liberar!: () => void;
+      const todasChegaram = new Promise<void>((r) => {
+        liberar = r;
+      });
+      const cobradasPeloPort: string[] = [];
+      const port = {
+        createAuthLink: async () => ({ url: "" }),
+        completeAuth: async () => ({ credential: {} }),
+        uploadDocument: async () => {
+          chegaram += 1;
+          if (chegaram >= 2) liberar();
+          await Promise.race([todasChegaram, new Promise((r) => setTimeout(r, 5_000))]);
+          return { documentHash: `dh-borda-${chegaram}` };
+        },
+        requestSignature: async () => {
+          const transactionId = `tx-borda-${randomUUID()}`;
+          cobradasPeloPort.push(transactionId);
+          return { transactionId, signedAt: new Date() };
+        },
+        downloadDocument: async () => ({ signedPdf: new Uint8Array([9, 9, 9]) }),
+      };
+      const signDocument = await comoAcaoDeAssinar(T_BORDA, port);
+      const resultados = await Promise.all([
+        signDocument({ documentId: DOC_BORDA_1 }),
+        signDocument({ documentId: DOC_BORDA_2 }),
+      ]);
+
+      // ÂNCORA ANTI-VÁCUO: sem isto, uma rodada em série "provaria" que não
+      // houve estouro — sem nunca ter havido corrida.
+      expect(chegaram, "as execuções não chegaram a disputar").toBe(2);
+
+      const cobradas = await somaDiretaDoMes(T_BORDA);
+      // Estourar por 1 é aceitável (leitura antecipada de cada ato); por mais, não.
+      expect(cobradas).toBeGreaterThanOrEqual(1);
+      expect(cobradas).toBeLessThanOrEqual(2);
+      // O port e o banco contam a MESMA cobrança — nenhuma evaporou.
+      expect(cobradasPeloPort).toHaveLength(cobradas);
+      // Quem foi recusado levou a frase de FRANQUIA, nunca a do rate limit.
+      for (const r of resultados) {
+        if (!r.ok) expect(r.error).toMatch(/franquia|amplie o plano/i);
+      }
+
+      // Com o teto agora tomado de verdade, o TERCEIRO ato é recusado com
+      // ZERO chamadas ao passo cobrado — o portão lê o estado fresco.
+      const cobrancas3 = { assinar: 0 };
+      const portQueLanca = {
+        createAuthLink: async () => ({ url: "" }),
+        completeAuth: async () => ({ credential: {} }),
+        uploadDocument: async () => ({ documentHash: "dh-borda-3" }),
+        requestSignature: async () => {
+          cobrancas3.assinar += 1;
+          throw new Error("🔴 cobrou com o teto tomado");
+        },
+        downloadDocument: async () => {
+          throw new Error("download sem cobrança");
+        },
+      };
+      const signDeNovo = await comoAcaoDeAssinar(T_BORDA, portQueLanca);
+      const r3 = await signDeNovo({ documentId: DOC_BORDA_3 });
+      expect(r3.ok).toBe(false);
+      expect(cobrancas3.assinar).toBe(0);
+      expect(await somaDiretaDoMes(T_BORDA)).toBe(cobradas);
     });
   },
 );
