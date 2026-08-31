@@ -527,7 +527,18 @@ e de `UPSTASH_REDIS_REST_*`. É robustez, não a causa do sintoma.
 **Status**: **verificado** — o usuário cadastrou as credenciais AWS na Vercel
 (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`/`AWS_REGION`/`S3_BUCKET_AUDIO`, escopo
 Production) e a exportação de paciente rodou de ponta a ponta. Follow-up (Upstash no
-rate-limit) segue aberto.
+rate-limit) segue aberto. ⚠️ **31/08/2026: o mesmo follow-up foi FECHADO no
+`apps/admin`** (`fix/admin-rate-limit-upstash`, não mergeada) — `apps/admin/lib/rate-limit.ts`
+trocou o `Map` em memória por Upstash Redis (`@upstash/redis`, sliding window atômico
+via `EVAL`). ✅ **E FECHADO TAMBÉM no `apps/web`, na mesma data** (`fix/web-rate-limit-upstash`,
+não mergeada) — `apps/web/lib/rate-limit.ts` reaproveitou o mesmo desenho: `rateLimit()`
+virou `async`, os 15 call-sites reais (`clinical-export.ts`, `imported-records.ts` ×3,
+`profile.ts` ×2, `share.ts`, `signature.ts` ×2, `support.ts` ×3,
+`app/api/assistant/stream/route.ts` ×2, `app/api/csp-report/route.ts`) passaram a
+`await` e ganharam `kind: "read"|"write"` (dinheiro/segurança/PHI-sem-outra-defesa
+recusa se o Upstash cair; leitura degradável passa com aviso). As duas envs já
+existiam reservadas no `.env.example` da raiz (comentário desatualizado, corrigido
+junto). Dívida do B10 **fechada nos dois apps**, pendente só de merge/deploy.
 
 ## B12 — Botão "Novo paciente" morto no estado vazio
 
