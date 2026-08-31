@@ -540,9 +540,17 @@ export interface AssinarComRetomadaInput {
    * ⚠️ E a RETOMADA não consome: linha que já tem `transactionId` nem chega
    * aqui, porque a assinatura dela já foi paga uma vez.
    *
-   * Devolver `false` recusa antes de gastar.
+   * Devolver `false` recusa antes de gastar (a recusa sobe como rate limit).
+   *
+   * 🔴 ASSÍNCRONO desde o conserto do S1 (gate `verificar-seguranca:full` do
+   * sprint 5): o portão passou a ser o AND de duas guardas — o rate limit
+   * (anti-abuso, 4.2) E a franquia da 5.1 (`podeAssinar(1)`, INV-1), reavaliada
+   * NO SERVIDOR no instante do ato cobrado. A segunda guarda LANÇA o próprio
+   * erro de domínio em vez de devolver `false`, porque a frase da recusa é
+   * outra classe (amplie o plano / teto da credencial — repetir não muda o
+   * teto) e o `false` daqui vira "aguarde alguns minutos", que seria mentira.
    */
-  antesDeCobrar?: () => boolean;
+  antesDeCobrar?: () => boolean | Promise<boolean>;
   /**
    * O FATO SOBE: uma assinatura PAGA passou a existir para este artefato.
    *
@@ -974,8 +982,13 @@ async function tentarAssinar(
    * única chamada que gasta crédito do médico, e em nenhum outro ponto do
    * fluxo — nem na entrada da action (onde contaria requisição HTTP, não
    * assinatura), nem depois (onde já não adiantaria).
+   *
+   * ⚠️ `await` porque o portão consulta o banco (a franquia da 5.1, INV-1) —
+   * é a serialização "contagem colada ao ato cobrado" que fecha o S1. Um
+   * portão que lança (a recusa de franquia) sobe daqui como qualquer erro
+   * pré-cobrança: `estado.cobrada` continua falso e a linha vira `ERRO`.
    */
-  if (input.antesDeCobrar && !input.antesDeCobrar()) {
+  if (input.antesDeCobrar && !(await input.antesDeCobrar())) {
     throw new SignatureRateLimitedError(
       "Muitas assinaturas seguidas. Aguarde alguns minutos e assine de novo — " +
         "o limite existe para uma sessão roubada não queimar sua franquia.",

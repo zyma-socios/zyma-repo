@@ -119,6 +119,21 @@ export interface PlanDef {
    * assistente gasta porque alguém está curioso (D113).
    */
   aiAssistantMessagesPerMonth: number | "unlimited";
+  /**
+   * Teto de assinaturas digitais ICP-Brasil por mês, pool da clínica
+   * (SPEC-ICP-CERTILLION, feature 5.1 — Q2, dono, 30/08/2026).
+   *
+   * ⚠️ O tipo é `number` SEM a alternativa `"unlimited"`, e isso é a regra
+   * inteira virada em compilador (AC-5.1.1): a assinatura é vendida num preço
+   * fixo e custa por unidade (R$0,33 na faixa atual), então "ilimitado" aqui
+   * seria margem negativa garantida. Quem precisar de exceção comercial usa o
+   * override por tenant (D46 da SPEC-WEB-SITE), nunca este catálogo.
+   *
+   * A conta por trás dos números (Q2): 2 assinaturas por consulta ×
+   * ~87 consultas/médico/mês ≈ 174/médico — os tetos dão ~15% de folga para
+   * 1, 3 e 6 médicos.
+   */
+  maxSignaturesPerMonth: number;
   /** lookup_keys estáveis no Stripe (scripts/stripe-setup.mjs cria por eles). */
   lookupKeys: {
     monthly: string;
@@ -139,6 +154,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     freeSecretaries: 1,
     aiConsultsPerMonth: 50,
     aiAssistantMessagesPerMonth: 150,
+    maxSignaturesPerMonth: 200,
     lookupKeys: {
       monthly: "zyma_solo_monthly_brl",
       annual: "zyma_solo_annual_brl",
@@ -155,6 +171,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     freeSecretaries: "unlimited",
     aiConsultsPerMonth: 200,
     aiAssistantMessagesPerMonth: 500,
+    maxSignaturesPerMonth: 700,
     lookupKeys: {
       monthly: "zyma_clinica_monthly_brl",
       annual: "zyma_clinica_annual_brl",
@@ -171,6 +188,7 @@ export const PLANS: Record<PlanId, PlanDef> = {
     freeSecretaries: "unlimited",
     aiConsultsPerMonth: "unlimited",
     aiAssistantMessagesPerMonth: 1500,
+    maxSignaturesPerMonth: 1500,
     lookupKeys: {
       monthly: "zyma_pro_monthly_brl",
       annual: "zyma_pro_annual_brl",

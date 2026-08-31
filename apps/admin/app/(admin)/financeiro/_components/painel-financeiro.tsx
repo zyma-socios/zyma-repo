@@ -246,9 +246,25 @@ export function Painel({
           tinha.
 
           O que foi medido na bancada, a 375px, está no relatório do gate de
-          design deste sprint e travado em `financeiro-faixa-de-acoes.test.tsx`.
+          design daquele sprint; a bancada que despeja esta fileira é a
+          `ia-bancada.gate.test.tsx` (cenários `faixa-de-acoes*`) — o nome
+          `financeiro-faixa-de-acoes.test.tsx` que este comentário citava nunca
+          existiu.
           ⛔ Quem acrescentar um TERCEIRO controle aqui mede de novo antes — a
           folga desta fileira não é infinita, e ela já foi gasta duas vezes.
+
+          ☠️ MEDIDO EM 30/08/2026 (gate de design do sprint 5 do ICP, bancada
+          `assinaturas-bancada.gate.test.tsx` + folha compilada no navegador):
+          o TERCEIRO controle NÃO CABE. A 375px até cabe (três alvos de 44px na
+          linha, 8px de folga) — mas a partir de 640px, com os três rótulos
+          visíveis, a nav de mês é espremida a 157,6px: o link do mês anterior
+          colapsa a LARGURA ZERO e o mês central quebra em três linhas. E a
+          folga desta fileira a 640px com DOIS controles é de 24,7px (medição
+          do sprint 7) — não existe terceiro controle com menos de 25px. Por
+          isso o atalho para `/financeiro/assinaturas` decidido na nota
+          `ponto_de_entrada_da_5_2` NÃO foi adicionado: a página se alcança por
+          URL e breadcrumb. Se um dia entrar, é com outro desenho (overflow,
+          rótulo só em xl…) — decisão de design, não de folga.
         */}
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button asChild variant="ghost" size="sm" className="h-11 w-11 sm:h-9 sm:w-auto">

@@ -180,6 +180,22 @@ export const MODELS_PERMITIDOS = new Set([
   // `packages/db/scripts/check-app-write-grants.mts`).
   "aiCallUsage",
   "aiModelPrice",
+  // Consumo de assinaturas ICP-Brasil (SPEC-ICP-CERTILLION sprint 5, 5.2 —
+  // AC-5.2.8). Só LEITURA: quem escreve é a orquestração de assinatura do
+  // `apps/web` (4.1), no instante do ato — o painel SOMA (contagem por linhas
+  // com `transactionId`, INV-4) e agrupa por tenant.
+  //
+  // ⚠️ NÃO é PHI, e a afirmação é estrutural como em `aiCallUsage`: os campos
+  // são identificadores opacos (tenant, médico, alvo), hash do PDF, ids do
+  // fornecedor, status, código de erro, envelope de erro SEM corpo (regra
+  // B373) e bytes transferidos. NÃO EXISTE campo onde caiba texto de paciente
+  // ou conteúdo do documento — e é assim que a tabela tem de continuar.
+  //
+  // ⚠️ A tabela tem RLS por tenant; o painel a enxerga inteira porque o
+  // `zyma_admin` é BYPASSRLS. O GRANT SELECT correspondente está em
+  // `grant-admin-write.sql` — sem ele, produção leria erro de permissão (não
+  // zero: RLS sem SELECT nega, não filtra).
+  "signatureAttempt",
   "usageCounter",
   "tenantEntitlementOverride",
   "planEntitlement",

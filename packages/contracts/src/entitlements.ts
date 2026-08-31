@@ -42,6 +42,7 @@ export const ENTITLEMENT_KEYS = [
   "ai_consults_per_month",
   "ai_imports_per_month",
   "ai_assistant_messages_per_month",
+  "max_signatures_per_month",
 ] as const;
 export type EntitlementKey = (typeof ENTITLEMENT_KEYS)[number];
 
@@ -187,6 +188,27 @@ export const ENTITLEMENTS: Record<EntitlementKey, EntitlementDef> = {
           ? "—"
           : String(v),
   },
+  max_signatures_per_month: {
+    key: "max_signatures_per_month",
+    label: "Assinaturas digitais por mês",
+    description:
+      "Franquia mensal de assinaturas digitais ICP-Brasil, compartilhada pela clínica. Cada documento ou prontuário assinado consome uma.",
+    /*
+     * FORA da tabela comparativa do site enquanto a assinatura ICP-Brasil
+     * estiver em mock (bloqueio de go-live, `PLAN_ROADMAP` já a lista como "em
+     * desenvolvimento, sem data"). Uma célula ao lado de preço é promessa
+     * contratual (CDC art. 30) de um recurso que hoje produz PDF "SEM
+     * VALIDADE" — a mesma razão de `ai_imports` e do assistente. Quando o ICP
+     * sair do mock, tirar esta linha é o que a coloca na tabela.
+     */
+    hiddenInComparison: true,
+    format: (v) =>
+      v === "unlimited"
+        ? "Sem limite"
+        : v === null
+          ? "—"
+          : String(v),
+  },
 };
 
 /** Ordem em que as capacidades aparecem na tabela do site. */
@@ -230,6 +252,14 @@ export function planEntitlementsFromCatalog(
      * `source` em vez do valor.
      */
     ai_assistant_messages_per_month: plan.aiAssistantMessagesPerMonth,
+    /*
+     * Sai de `PLANS` (200/700/1500 — Q2 da SPEC-ICP-CERTILLION, dono,
+     * 30/08/2026), como todas as outras. `PlanDef.maxSignaturesPerMonth` é
+     * `number` SEM `"unlimited"` de propósito: assinatura custa por unidade e
+     * "ilimitado" seria margem negativa garantida (AC-5.1.1) — o compilador
+     * reprova quem tentar.
+     */
+    max_signatures_per_month: plan.maxSignaturesPerMonth,
   };
 }
 
@@ -262,6 +292,7 @@ export const ZERO_ENTITLEMENTS: ResolvedEntitlements = {
   ai_consults_per_month: 0,
   ai_imports_per_month: 0,
   ai_assistant_messages_per_month: 0,
+  max_signatures_per_month: 0,
 };
 
 /** O que uma clínica pode, já com plano + exceção aplicados. */

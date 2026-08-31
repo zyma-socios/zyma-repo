@@ -402,3 +402,21 @@ GRANT SELECT ON "AiCallUsage" TO zyma_admin;
 -- `CompanyCostRule` acima, do `CompanyCashBalance` e do `costMicros` carimbado
 -- (D110). Sem DELETE pela mesma razão.
 GRANT SELECT, INSERT ON "AiModelPrice" TO zyma_admin;
+
+-- ----------------------------------------------------------------------------
+-- CONSUMO DE ASSINATURAS ICP-BRASIL (SPEC-ICP-CERTILLION sprint 5, feature 5.2).
+--
+-- O painel SOMA os atos cobrados (linhas com "transactionId", INV-4) e agrupa
+-- por tenant — e NÃO escreve: quem grava a tentativa é a orquestração do
+-- apps/web (4.1), no instante do ato. É a mesma forma de "AiCallUsage" acima:
+-- o valor do número vem de ele não poder ter sido escrito por quem o exibe.
+--
+-- BYPASSRLS é necessário para agrupar cross-tenant — a tabela tem RLS por
+-- tenant e o painel responde pela credencial da instalação inteira (D57).
+-- Não há campo clínico na tabela (ver o comentário estrutural na allowlist do
+-- admin, apps/admin/scripts/admin-access-rules.mjs).
+--
+-- A view agregada "signature_monthly_consumption" JÁ tem SELECT para o
+-- zyma_admin (migration 20260830150000); esta linha cobre a leitura direta da
+-- tabela, que a view não substitui (a view não tem tenant nem bytes).
+GRANT SELECT ON "SignatureAttempt" TO zyma_admin;

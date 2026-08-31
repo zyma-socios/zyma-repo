@@ -66,6 +66,7 @@ import { capturarFalha, log } from "./observability";
 import { getAvgCostCentsPerConsult } from "./env";
 import {
   currentPeriodSaoPaulo,
+  nextPeriod,
   previousPeriod,
   recentPeriods,
   saoPauloMonthStartUtc,
@@ -4936,4 +4937,225 @@ export async function franquiaDeAssistentePorTenant(
     });
   }
   return mapa;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * CONSUMO DE ASSINATURAS ICP-BRASIL (SPEC-ICP-CERTILLION, sprint 5, feature 5.2)
+ *
+ * A PRIMEIRA leitura de `SignatureAttempt` pelo painel. O que se conta é o ATO
+ * COBRADO (INV-4, aprovada pelo dono em 30/08/2026): linha com `transactionId`
+ * no período, no fuso da clínica — NUNCA por status. O sprint 4 mediu o porquê:
+ * linha com `transactionId` PAGOU, inclusive com `status: ERRO` (B453/M15);
+ * `BAIXADA` ≠ "guardado" (B465); e a órfã da D84 foi cobrada — a fatura da
+ * Certillion a traz, então ela CONTA aqui (decisão de produto, notas do sprint
+ * 5). Contar por status divergiria da fatura, e número de dinheiro divergente
+ * da fatura é o defeito que esta tela existe para evitar (INV-2).
+ *
+ * ⚠️ A JANELA É A MESMA DO GATE `podeAssinar` E DA VIEW GLOBAL: mês do fuso da
+ * clínica (`America/Sao_Paulo`) sobre `createdAt`, com as duas bordas vindas de
+ * `saoPauloMonthStartUtc` (que delega ao banco de fusos — D77 proíbe offset à
+ * mão). Mesma coluna, mesma conversão: o número do painel e o número que recusa
+ * assinatura não podem brigar.
+ *
+ * ⚠️ `SignatureAttempt` tem RLS e o painel a lê MESMO ASSIM porque o
+ * `zyma_admin` é BYPASSRLS (grant-admin-write.sql) — em dev o papel é o owner.
+ * A tabela NÃO tem campo clínico (identificadores, hash, status, bytes), e é
+ * assim que tem de continuar: quem quiser guardar conteúdo está criando outra
+ * tabela, não ampliando esta (mesma nota estrutural do `aiCallUsage`).
+ *
+ * ⚠️ DUAS leituras independentes, cada uma com a própria auditoria, DE
+ * PROPÓSITO: o AC-5.2.3 exige que a falha de um widget não derrube os demais, e
+ * a independência aqui é o que torna isso estrutural em vez de teatral. O custo
+ * é uma linha de trilha a mais por visita — o mesmo preço que `/financeiro/ia`
+ * já paga com `alvo` distinto.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/** A janela `[início do mês, início do mês seguinte)` de um AAAA-MM, em UTC. */
+function janelaDoPeriodo(periodo: string): { gte: Date; lt: Date } {
+  return {
+    gte: saoPauloMonthStartUtc(periodo),
+    lt: saoPauloMonthStartUtc(nextPeriod(periodo)),
+  };
+}
+
+/** O `where` do ato cobrado — a INV-4 escrita uma vez, usada pelas duas leituras. */
+function whereAtoCobrado(periodo: string) {
+  return {
+    transactionId: { not: null },
+    createdAt: janelaDoPeriodo(periodo),
+  } as const;
+}
+
+/** Os KPIs da página de consumo — contagem e transferência do período. */
+export interface KpisDeAssinaturas {
+  periodo: string;
+  /** Atos cobrados no período (linhas com `transactionId`, INV-4). */
+  assinaturas: number;
+  /**
+   * Soma de `bytesSent + bytesReceived` das linhas cobradas. ⚠️ PISO quando
+   * `linhasSemMedicao > 0`: linha sem medição soma zero, e zero somado é
+   * indistinguível de "não transferiu" — é a mesma classe do custo sem preço
+   * do painel de IA, e a tela precisa dizer "piso" em vez de fingir total.
+   */
+  bytesTransferidos: number;
+  /** Linhas cobradas em que a transferência não foi (toda) medida. */
+  linhasSemMedicao: number;
+}
+
+/**
+ * Os KPIs do consumo de assinaturas no período (AC-5.2.1/AC-5.2.4).
+ *
+ * As duas consultas rodam numa transação: um snapshot consistente é o que faz
+ * "a contagem exibida é a soma do banco no instante da exibição" (INV-2) ser
+ * literalmente verdade — contagem e soma de bytes saem do mesmo instante.
+ */
+export async function readKpisDeAssinaturas(input: {
+  adminUserId: string;
+  periodo: string;
+}): Promise<KpisDeAssinaturas> {
+  // Auditoria ANTES da leitura, fora de qualquer try: sem auditoria, sem dado.
+  // É leitura cross-tenant (BYPASSRLS) — se alguma deixa rastro, é ela.
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "signature_consumption.viewed",
+    metadata: { period: input.periodo, alvo: "kpis" },
+  });
+
+  const where = whereAtoCobrado(input.periodo);
+  const [agregado, semMedicao] = await prisma.$transaction([
+    prisma.signatureAttempt.aggregate({
+      where,
+      _count: { _all: true },
+      _sum: { bytesSent: true, bytesReceived: true },
+    }),
+    /*
+     * `OR` e não `AND`: linha com SÓ uma das pontas medida também deixa a soma
+     * incompleta (faltou a outra ponta), então também é "sem medição completa".
+     */
+    prisma.signatureAttempt.count({
+      where: { ...where, OR: [{ bytesSent: null }, { bytesReceived: null }] },
+    }),
+  ]);
+
+  return {
+    periodo: input.periodo,
+    assinaturas: agregado._count._all,
+    bytesTransferidos: (agregado._sum.bytesSent ?? 0) + (agregado._sum.bytesReceived ?? 0),
+    linhasSemMedicao: semMedicao,
+  };
+}
+
+/** Uma linha do detalhe por tenant da página de consumo. */
+export interface ConsumoDeAssinaturasDoTenant {
+  tenantId: string;
+  /** Nome da organização — o `tenantId` cru quando ela não existir mais. */
+  nome: string;
+  plano: PlanId | null;
+  /** Atos cobrados do tenant no período (INV-4). */
+  assinaturas: number;
+  /**
+   * O teto VIGENTE HOJE (override > plano > fail-closed 0; `null` =
+   * "unlimited"). ⚠️ Vigente hoje, não no período exibido: teto é configuração
+   * sem histórico, e a tela diz isso quando o período não é o corrente.
+   */
+  teto: number | null;
+  /** `true` quando o teto veio de exceção por tenant (D46), não do plano. */
+  porExcecao: boolean;
+}
+
+/**
+ * O consumo por tenant no período, com o teto vigente de cada um
+ * (AC-5.2.4/AC-5.2.7).
+ *
+ * ⚠️ SÓ TENANTS COM CONSUMO NO PERÍODO: tenant sem ato cobrado não tem linha —
+ * o estado vazio da tabela fala por ele, e "aproximar-se do teto" exige
+ * consumo. (O universo-união da `franquiaDeAssistentePorTenant` serve à lista
+ * de clientes, onde "—" precisa distinguir "não usou" de "não sei"; aqui a
+ * pergunta é "quem está consumindo a credencial".)
+ *
+ * ⚠️ A RESOLUÇÃO DO TETO REPETE A PRECEDÊNCIA de `readEntitlements` e
+ * `franquiaDeAssistentePorTenant` (override > plano > fail-closed), TERCEIRA
+ * instância da duplicação que aquela função já declara com "⛔ quem mexer numa
+ * mexe na outra" — agora são três. O refactor que unifica continua legítimo e
+ * continua maior que um sprint.
+ */
+export async function readConsumoDeAssinaturasPorTenant(input: {
+  adminUserId: string;
+  periodo: string;
+}): Promise<ConsumoDeAssinaturasDoTenant[]> {
+  const CHAVE: EntitlementKey = "max_signatures_per_month";
+
+  await recordAdminAudit({
+    adminUserId: input.adminUserId,
+    action: "signature_consumption.viewed",
+    metadata: { period: input.periodo, alvo: "por-tenant" },
+  });
+
+  const porTenant = await prisma.signatureAttempt.groupBy({
+    by: ["tenantId"],
+    where: whereAtoCobrado(input.periodo),
+    _count: { _all: true },
+  });
+  if (porTenant.length === 0) return [];
+
+  const ids = porTenant.map((l) => l.tenantId);
+  const [organizacoes, assinaturasDePlano, doPlano, excecoes] = await Promise.all([
+    prisma.organization.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    }),
+    prisma.subscription.findMany({
+      where: { tenantId: { in: ids } },
+      select: { tenantId: true, plan: true },
+    }),
+    prisma.planEntitlement.findMany({
+      where: { key: CHAVE },
+      select: { plan: true, value: true },
+    }),
+    prisma.tenantEntitlementOverride.findMany({
+      where: { key: CHAVE, tenantId: { in: ids } },
+      select: { tenantId: true, value: true },
+    }),
+  ]);
+
+  const nomePorTenant = new Map(organizacoes.map((o) => [o.id, o.name]));
+  const planoPorTenant = new Map(
+    assinaturasDePlano.map((a) => [a.tenantId, a.plan as PlanId | null]),
+  );
+  const limitePorPlano = new Map(doPlano.map((p) => [p.plan, decodeEntitlementValue(p.value)]));
+  const excecaoPorTenant = new Map(
+    excecoes.map((e) => [e.tenantId, decodeEntitlementValue(e.value)] as const),
+  );
+
+  const linhas = porTenant.map((linha): ConsumoDeAssinaturasDoTenant => {
+    const excecao = excecaoPorTenant.get(linha.tenantId);
+    const plano = planoPorTenant.get(linha.tenantId) ?? null;
+    const doCatalogo = plano ? limitePorPlano.get(plano) : undefined;
+
+    // A exceção vence, e `undefined` NÃO é exceção (JSON quebrado no banco não
+    // vira teto zero) — mesma guarda, mesma razão da franquia do assistente.
+    const bruto = excecao !== undefined ? excecao : (doCatalogo ?? undefined);
+    const teto =
+      bruto === undefined
+        ? 0
+        : bruto === "unlimited"
+          ? null
+          : bruto === null
+            ? 0
+            : bruto;
+
+    return {
+      tenantId: linha.tenantId,
+      nome: nomePorTenant.get(linha.tenantId) ?? linha.tenantId,
+      plano,
+      assinaturas: linha._count._all,
+      teto,
+      porExcecao: excecao !== undefined,
+    };
+  });
+
+  // Maior consumidor primeiro — é quem a credencial sente; empate por nome.
+  return linhas.sort(
+    (a, b) => b.assinaturas - a.assinaturas || a.nome.localeCompare(b.nome, "pt-BR"),
+  );
 }

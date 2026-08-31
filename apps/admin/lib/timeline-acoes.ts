@@ -108,6 +108,13 @@ export const CLASSE_DA_ACAO: Record<AdminAuditAction, ClasseDaAcao> = {
    */
   "ai_spend.viewed": "global",
   "ai_price.created": "global",
+  /*
+   * Consumo de assinaturas ICP-Brasil (sprint 5 do ICP, 5.2). `global` pela
+   * régua exata da `ai_spend.viewed` acima: leitura cross-tenant do custo da
+   * EMPRESA, sem cliente de quem se visitou a ficha — o painel de consumo não
+   * é a ficha de ninguém.
+   */
+  "signature_consumption.viewed": "global",
 
   /* ── Fatos sobre A CLÍNICA ──────────────────────────────────────────── */
   "entitlement.overridden": "fato",

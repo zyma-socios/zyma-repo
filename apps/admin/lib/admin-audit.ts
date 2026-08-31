@@ -236,7 +236,17 @@ export type AdminAuditAction =
   // model, a vigência e a ORIGEM da cotação ('ptax' ou 'manual'), que é o que
   // torna o número auditável (AC-7.1.6).
   | "ai_spend.viewed"
-  | "ai_price.created";
+  | "ai_price.created"
+  // Consumo de assinaturas ICP-Brasil (SPEC-ICP-CERTILLION sprint 5, feature
+  // 5.2). Rotina, na régua de `ai_spend.viewed`: uma linha por leitura da
+  // página de consumo (e por troca de período). É a PRIMEIRA leitura de
+  // `SignatureAttempt` pelo painel — cross-tenant, papel com BYPASSRLS — então
+  // "quem foi olhar o consumo de assinaturas da base inteira, e quando" precisa
+  // de literal própria para ser filtrável. O metadata leva `period` e o `alvo`
+  // ("kpis" ou "por-tenant": são duas leituras independentes, porque a falha de
+  // um widget não pode derrubar o outro — AC-5.2.3). Sem `targetTenantId`: a
+  // leitura é da instalação inteira, como toda linha `*_spend.viewed`.
+  | "signature_consumption.viewed";
 
 export interface RecordAdminAuditInput {
   /** Identidade do admin (de `requireAdminContext`) — quem fez a ação. */

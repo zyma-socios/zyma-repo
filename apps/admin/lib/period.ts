@@ -103,6 +103,24 @@ export function previousPeriod(period: string): string {
 }
 
 /**
+ * Período (AAAA-MM) imediatamente POSTERIOR a `period` — o irmão de
+ * `previousPeriod`, com a mesma disciplina (aritmética UTC sobre o dia 1º; só
+ * o par ano-mês importa). Existe para fechar janelas `[início do mês, início
+ * do mês seguinte)` sobre `createdAt` — o consumo de assinaturas (feature 5.2
+ * do ICP) filtra assim, com as DUAS bordas vindas de `saoPauloMonthStartUtc`.
+ */
+export function nextPeriod(period: string): string {
+  const [yearStr, monthStr] = period.split("-");
+  const year = Number.parseInt(yearStr ?? "", 10);
+  const month = Number.parseInt(monthStr ?? "", 10);
+  const date = new Date(Date.UTC(year, month - 1, 1));
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+
+/**
  * Quantos meses o seletor de período do Início oferece (sprint 5).
  *
  * Seis, e não doze: o painel existe para responder "como está o mês", e a

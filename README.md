@@ -153,8 +153,18 @@ registrada no `AuditLog`. Implementação: `@repo/core` `ProntuarioService`.
 | `ASRPort` | Deepgram (`@deepgram/sdk` v5, nova-3, pt-BR) | real |
 | `LLMPort` | Anthropic / Claude (tool-use → JSON) | real |
 | `StoragePort` | AWS S3 (SSE-KMS, presigned URLs) | real |
-| `SignaturePort` | placeholder (ICP-Brasil depois) | stub |
+| `SignaturePort` | **Certillion** (PSC em nuvem, PAdES AD-RB) — `CertillionSignatureAdapter`; `MockSignatureAdapter` sob `SIGNATURE_ADAPTER=mock` | **real, nunca deployado** |
 | `WhatsAppPort` | placeholder (pós-MVP) | stub |
+
+⚠️ **A linha do `SignaturePort` dizia *"placeholder (ICP-Brasil depois)"* até
+30/08/2026, e era falsa desde o sprint 1 da `SPEC-ICP-CERTILLION`.** O adapter é
+real e assina de verdade — **na Certillion não há sandbox: toda assinatura é
+real, cobrada e irreversível**. ⛔ **"nunca deployado" é literal**: o épico
+inteiro vive em `dev`, e quatro migrations mais um GRANT são pré-requisito de
+produção (`docs/CHECKLIST-LANCAMENTO.md` A5). Qual adapter produziu cada
+assinatura fica **gravado na linha do documento** — sem isso, um documento
+assinado pelo mock passaria a parecer válido no instante em que
+`SIGNATURE_ADAPTER=certillion` entrasse no ar.
 
 Handoff para o worker (JV): `buildProntuarioService(tenantId)`
 (`apps/web/lib/prontuario.ts`) entrega o service já escopado por tenant, com os

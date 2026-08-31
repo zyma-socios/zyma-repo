@@ -431,6 +431,16 @@ async function bancada(opts: OpcoesDoPort = {}) {
       },
     },
     signatureAttempt: {
+      /*
+       * A contagem da FRANQUIA (5.1): desde o conserto do S1, o `antesDeCobrar`
+       * das actions reavalia `podeAssinar(1)` no servidor, e a conferência do
+       * tenant conta atos cobrados por aqui. O consumo do dublê é o de verdade
+       * (linhas com `transactionId`) e fica LONGE de qualquer teto — fuga de
+       * dev (sem Stripe) + hard cap default 200 — então o portão RODA sem
+       * nunca barrar esta bancada, que mede outra coisa.
+       */
+      count: async () =>
+        [...mundo.tentativas.values()].filter((l) => l.transactionId !== null).length,
       upsert: async ({
         create,
         update,
@@ -635,7 +645,12 @@ async function bancada(opts: OpcoesDoPort = {}) {
 
   vi.doMock("@repo/db", () => ({
     withTenant: async (_t: string, fn: (c: unknown) => unknown) => fn(tx),
-    prisma: { user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) } },
+    prisma: {
+      user: { findUnique: async () => ({ name: "Dra. Ana", crm: "CRM/SP 1" }) },
+      /* A view global da franquia (`signature_monthly_consumption`, S1):
+         instalação sem consumo — o disjuntor fica folgado e o portão passa. */
+      $queryRaw: async () => [{ assinaturas: 0n }],
+    },
     Prisma: { DbNull: Symbol("DbNull") },
   }));
 

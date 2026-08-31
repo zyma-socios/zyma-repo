@@ -72,6 +72,14 @@ const DEV_UNLIMITED: ResolvedEntitlements = {
    * errado: os valores de plano saem de `PLANS`.
    */
   ai_assistant_messages_per_month: "unlimited",
+  /*
+   * ⚠️ Como a de cima, NÃO é precedente (nenhum plano dá assinatura ilimitada
+   * — o tipo do catálogo nem permite): é a fuga de dev sem Stripe, e a chave
+   * segue a regra do bloco. E o `"unlimited"` daqui NÃO desliga o disjuntor
+   * global (`SIGNATURE_MONTHLY_HARD_CAP`): as duas camadas são independentes,
+   * e a credencial não tem exceção de ambiente (D57).
+   */
+  max_signatures_per_month: "unlimited",
 };
 
 const zeroResolution = (planId: PlanId | null): EntitlementResolution => ({

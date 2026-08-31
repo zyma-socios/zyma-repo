@@ -24,18 +24,25 @@ em **todo push para `dev`/`main`**:
    fechou), os `check-types` de `core`/`contracts` entraram em 20/08, e o de
    `db` junto com o banco de CI. Ver a conferência contra o `ci.yml` no
    fechamento do sprint 4 da `SPEC-ICP-CERTILLION`.
-2. **`testes`**: mesma instalação, mais um **serviço Postgres 17** no runner,
-   `pnpm --filter @repo/db migrate:deploy`, o LOGIN do papel `zyma_app` e a
-   conferência dele (conecta, e não tem `SUPERUSER`/`BYPASSRLS`); depois
-   `pnpm --filter admin test` (**o único sem `RUN_DB_TESTS`**), e então
-   `web`, `@repo/core`, `@repo/contracts` e `@repo/db`.
+2. **`testes`**: mesma instalação, mais um **serviço Postgres 17** no runner;
+   o papel `zyma_admin` é criado **ANTES** de `pnpm --filter @repo/db
+   migrate:deploy` (as migrations concedem privilégio a ele dentro de `IF
+   EXISTS (pg_roles ...)` — criado depois, esses grants seriam pulados em
+   silêncio), depois o LOGIN do `zyma_app` e a conferência dele (conecta, e
+   não tem `SUPERUSER`/`BYPASSRLS`), o **allowlist do `zyma_admin`**
+   (`packages/db/prisma/sql/grant-admin-write.sql`, o MESMO arquivo de
+   produção) + LOGIN + a âncora invertida (conecta, `BYPASSRLS` **sim**,
+   `SUPERUSER` **não**); então `pnpm --filter admin test` (**com
+   `RUN_DB_TESTS=1` e `DATABASE_URL` do `zyma_admin`**, B470 fechada em
+   30/08/2026), `web`, `@repo/core`, `@repo/contracts` e `@repo/db`.
 
    🔴 **`RUN_DB_TESTS=1` e a `DATABASE_URL` do papel `zyma_app` estão no `env`
-   do JOB** — logo valem para **os quatro**, `apps/web` incluído. ⚠️ A frase
-   anterior dizia *"os três últimos"* e deixava o `web` de fora: era falsa e
-   escondia justamente o que este sprint fechou — **26 dos 36 casos** que não
-   rodavam em PR nenhum vivem em `apps/web/**.db.test.ts`. Quem lesse concluiria
-   que os testes de banco do web continuam invisíveis ao CI.
+   do JOB** — o passo do admin sobrepõe SÓ a `DATABASE_URL` (para o
+   `zyma_admin`); a `DIRECT_URL` (owner do contêiner) segue sendo o
+   instrumento de fixture dos `.db.test.ts`. ⚠️ A frase anterior dizia *"os
+   três últimos"* e deixava o `web` de fora: era falsa e escondia justamente o
+   que o sprint 4 fechou — **26 dos 36 casos** que não rodavam em PR nenhum
+   vivem em `apps/web/**.db.test.ts`.
 
    ✅ **O banco de CI entrou em 29/08/2026**, por decisão do dono, e o motivo
    está medido: o gate `testar-sistema:discriminacao` do sprint 4 da
@@ -44,10 +51,16 @@ em **todo push para `dev`/`main`**:
    rodava. Os **36 casos** da diferença são os que separam UMA assinatura
    ICP-Brasil cobrada de DUAS.
 
-   ⚠️ `apps/admin` roda **sem** `RUN_DB_TESTS`, e isso é deliberado: os dois
-   `.db.test.ts` dele leem atravessando tenants, o que o papel `zyma_app` não
-   faz — em produção quem os serve é o `zyma_admin`, que este job não
-   provisiona. Ligá-los aqui acenderia o papel errado, não defeito de produto.
+   ✅ **`apps/admin` entrou com banco em 30/08/2026 (B470, decisão do dono)**.
+   A nota que ficava aqui ("roda sem `RUN_DB_TESTS` porque o job não
+   provisiona o `zyma_admin`") era verdadeira e morreu pela raiz: o motivo
+   medido foi o gate `testar-sistema:discriminacao` do sprint 5 da
+   `SPEC-ICP-CERTILLION` — a mutação da INV-4 no painel sobrevivia como o CI
+   rodava (mortalidade 70,4% × 81,5% da bancada), com toda a fiação de
+   `business-data-access.ts` do dinheiro de assinaturas sem rede de PR.
+   ⚠️ **O yml novo tem ZERO runs** (nada foi empurrado ao origin): a sintaxe
+   foi validada por parser local; a prova real fica para o primeiro push —
+   olhe o run antes de confiar nele (mesma regra da estreia do banco de CI).
 
 **Por que este CI existe, e o que ele nunca deixou de cobrir**: os dois guards
 de fronteira de dado clínico — `check-admin-access.mjs` (invariante 7 do

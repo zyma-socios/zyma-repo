@@ -10,8 +10,8 @@
     "versao": "1.1",
     "prd_ref": null,
     "prd_gap": "Não existe PRD do produto (ver AGENTS.md). As decisões D50-D59 foram tomadas nesta SPEC e nas notas de reunião com o fornecedor; elas substituem a rastreabilidade de US*.",
-    "status": "sprint 1 **done** (evaluator, 2ª rodada, 24/08/2026 — `done` DELIMITADO: 16/19 criteria provados, 3 adiados pela D60 e cobrados no A6 do CHECKLIST-LANCAMENTO). Sprint 2 numerado e com prompt gerado, `pending`. Sprints 3-5 escritos, ainda não numerados.",
-    "atualizado_em": "2026-08-24",
+    "status": "⚠️ ATUALIZADO em 31/08/2026 pelo `evaluator` ao fechar o sprint 5 — o texto anterior estava parado em 24/08 e dizia que os sprints 3-5 não estavam numerados, o que deixou de ser verdade três vezes desde então. **Sprints 1, 2, 3, 4 e 5 `done`, todos DELIMITADOS** (cada um com o que o `done` não afirma escrito no próprio `evaluator_relatorio`; os do 1 e do 4 seguem cobrados no A6 do CHECKLIST-LANCAMENTO — ninguém nunca viu a assinatura ICP real ponta a ponta, D60). **Sprint 5 fechado em 31/08/2026** (evaluator, 1ª rodada, contra o HEAD de código congelado `5320b95`): 16 🟢 · 0 🔴 · 1 ⏸️ (o AC-5.2.9:manual), 5 gates com as 10 rodadas registradas, decisões novas D85-D88. **Sprint 6 escrito e AINDA NÃO numerado** — sem tags, sem `page_structure` e sem `invariantes`, e é ele que responde por boa parte dos 19 erros do `spec_audit` (o resto é a dívida de schema dos sprints 0-3, D79). 🔴 **Nada disto está em produção**: quatro migrations do épico e o GRANT do `zyma_admin` só existem em dev (bloqueio A5), e o épico nunca foi deployado.",
+    "atualizado_em": "2026-08-31",
     "slug": "icp-certillion",
     "prefixo_de_pendencia": "Q — esta SPEC usa `Q*` em `decisoes_pendentes_do_dono`. NÃO é `P*`, que é o prefixo da SPEC-ASSISTENTE-IA. Escrever o prefixo errado quebra as referências cruzadas.",
     "escopo": "Tirar a assinatura digital do mock. Adapter Certillion exercitado contra a API real (sprint 1), sessão do certificado com duração escolhida pelo médico (2), documento médico verificável com QR e rota pública (3), assinatura de verdade com idempotência ancorada no SHA-256 (4) e controle de custo com teto por plano (5).",
@@ -414,6 +414,64 @@
         "B475 (N8) · B473 (N6, o gerador) · invariantes 4 e 6 · D75"
       ],
       "fronteira_de_migracao": "⚠️ Medido pelo gate `testar-sistema:falhas` (r6): linha paga ANTERIOR ao render determinístico (B473) cuja `pdfKey` esteja deslocada recobraria o mesmo texto UMA vez — o SHA antigo não bate com o render novo. Com a `pdfKey` intacta, ZERO recobrança (retoma o transactionId antigo). População em produção: ZERO — o sprint nunca foi deployado (D60/A6), então a fronteira é teórica aqui e real apenas para quem instalar o código sobre dados pré-existentes de dev. Nada a consertar no código; fica declarado."
+    },
+    {
+      "id": "D85",
+      "titulo": "A tag `@spec:` ganha NAMESPACE de slug — e o sprint 5 é a referência, sem migrar os sprints 1-4",
+      "quando": "2026-08-30",
+      "decisor": "dono (pré-condição do prompt do sprint 5; a B424 estava aberta desde 24/08)",
+      "decisao": "A SPEC passa a declarar `meta.slug: icp-certillion` e os 17 acceptance criteria do sprint 5 são tagueados `@spec:icp-certillion:AC-5.<feature>.<n>`. O `spec_audit` chaveia por slug (fix da B13), então tag legada de outra SPEC não casa mais com estes criteria. ⛔ **Consequência para coder e evaluator**: teste sem o slug NÃO prova criterion do sprint 5. O guard `check-spec-tags.mjs` foi ensinado a enxergar a tag com namespace no commit `141ee77`.",
+      "o_defeito_que_isso_fechou": "☠️ A **B424**: `AC-5.1.1`-`AC-5.1.3` e `AC-5.2.1`-`AC-5.2.7` JÁ eram publicadas pela `SPEC-ASSISTENTE-IA` (sprint 5 dela), com testes tagueados vivendo na MESMA árvore (`apps/web/lib/assistant/**`, `packages/db/**`). Medido por grep no repo inteiro em 30/08. Sem o slug, rodar o `spec_audit` desta SPEC reportaria criteria do controle de custo como **cobertos** por testes que provam ferramentas do assistente — o modo de falha mais caro de um gate: dizer 'coberto' sobre o que ninguém executou.",
+      "por_que_os_sprints_1_a_4_NAO_migram": "⚠️ Decisão explícita, não esquecimento. Retagear os sprints 1-4 significaria reescrever tags em testes já medidos por 26 rodadas de gate contra commits congelados — e o valor de um relatório de gate é ele ter medido a árvore que existia. A B424 **continua viva nos sprints 1-4**, com a mitigação que já tinha: `meta.convencao_de_tag` nomeia os arquivos que pertencem a esta SPEC, e a conferência lá é **POR ARQUIVO**, nunca pelo número que o `spec_audit` imprime.",
+      "o_que_isto_NAO_resolve": "A B424 **não fecha** — ela fica resolvida SÓ para o sprint 5. O escopo maior (dar namespace às tags das outras SPECs, ou fazer o `spec_audit` filtrar por SPEC) segue sem decisão, e é sprint próprio. A regra que sai daqui para frente está no 'Não repetir' do `AGENTS.md`: **tag `@spec:` nova nasce COM slug**.",
+      "afeta": [
+        "docs/specs/SPEC-ICP-CERTILLION.json (`meta.slug`, as 17 tags do sprint 5)",
+        "scripts/check-spec-tags.mjs (`141ee77`)",
+        "B424 (resolvida só aqui) · B13 (o fix do spec_audit que torna isto possível)"
+      ]
+    },
+    {
+      "id": "D86",
+      "titulo": "A INV-1 vira garantia de SERVIDOR — o portão reavalia `podeAssinar(1)` no instante do ato cobrado, e LANÇA em vez de devolver `false`",
+      "quando": "2026-08-30",
+      "decisor": "dono decidiu a garantia de servidor (achado S1 do `verificar-seguranca`); o coder escolheu a forma e o dono validou o desvio",
+      "decisao": "`portaoDeCobranca` (`apps/web/lib/actions/signature.ts:221`) passa a compor DUAS recusas dentro do `antesDeCobrar` da orquestração: o rate limit por minuto e, depois dele, `await podeAssinar(1)`. A reavaliação é **por ATO (`1`), não por lote** — o painel já recusou o lote que não cabe inteiro (INV-3); este é a última linha de defesa, no menor delta possível. Serializar a contagem com o ato cobrado fecha de quebra a janela de concorrência do disjuntor global (S3 do mesmo gate) para o tamanho de UM ato.",
+      "o_defeito_que_isso_fechou": "☠️ **A INV-1 só valia para quem entrava pela UI.** `podeAssinar(lote)` no painel é UX — server action invocável por qualquer cliente autenticado. Um médico que chamasse `signDocument` direto, com o teto já tomado, **era cobrado assim mesmo**: assinatura ICP-Brasil real, paga e irreversível acima do teto. Medido pelo gate `verificar-seguranca` (r1, achado S1 🟡) e provado no servidor pelos testes de `f12cd3f` (a action direta e a corrida na borda).",
+      "o_desvio_validado_lanca_em_vez_de_devolver_false": "⚠️ O contrato do `antesDeCobrar` é `() => Promise<boolean>`, e a recusa de franquia **quebra esse contrato de propósito**: ela sobe uma `SignatureQuotaExceededError`. **A razão é a FRASE, e ela é de produto.** Um `false` deste portão vira `SignatureRateLimitedError` na orquestração — *\"aguarde alguns minutos e assine de novo\"* — que é **mentira para quem estourou o teto**: esperar não muda o teto do mês. Lançar preserva a frase que `podeAssinar` já escolheu (teto de plano → amplie o plano; teto global → não há upgrade que resolva). É a classe da B432/D68 outra vez: a classe da frase de erro se decide pela **consequência de repetir**.",
+      "o_que_isto_NAO_e": "⛔ Não substitui o rate limit e não é redundância com ele (Q5): um é anti-abuso por minuto, o outro é franquia por mês. Os dois compõem, nessa ordem.",
+      "afeta": [
+        "apps/web/lib/actions/signature.ts (`portaoDeCobranca`, os 2 call-sites de `antesDeCobrar`)",
+        "apps/web/lib/signature-quota.ts (`podeAssinar`)",
+        "INV-1 · INV-3 · achados S1 e S3 do `verificar-seguranca` · commits `7febbb7` (garantia) e `f12cd3f` (provas)"
+      ]
+    },
+    {
+      "id": "D87",
+      "titulo": "O custo estimado é `volume × preço da faixa`, SEM a franquia como piso mensal",
+      "quando": "2026-08-30",
+      "decisor": "coder propôs a leitura; **dono confirmou** em 30/08",
+      "decisao": "`custoEstimadoCentavos` (`packages/contracts/src/certillion-preco.ts`) multiplica o volume pelo preço unitário da faixa e **não soma a franquia impressa na proposta**. A franquia continua **exibida** na tabela de faixas, como veio da proposta — o painel mostra o número do fornecedor sem convertê-lo em conta.",
+      "por_que": "A proposta da Certillion traz **dois textos que apontam para modelos diferentes**: as faixas com 'franquia' (Essencial R$325, Profissional R$1.191,67, Empresarial R$4.080,56) e a frase final *\"Pós-pago, sem franquia mínima\"*. Não dá para satisfazer os dois. Venceu o **\"pós-pago, sem franquia mínima\"** por ser a frase que fala do REGIME de cobrança, enquanto a franquia aparece como atributo de faixa.",
+      "o_que_muda_se_o_palpite_estiver_errado": "⚠️ **Se a fatura real aplicar a franquia como piso mensal, a estimativa fica ABAIXO da fatura nos meses de POUCO volume** — exatamente os meses de hoje (volume real: zero, o épico nunca foi deployado). O erro é limitado e tem endereço único: o conserto é **UMA função** (`custoEstimadoCentavos`), não uma caça pela base. É por isso que a decisão é barata de reverter e por isso ela pôde ser tomada sem o contrato de produção na mão.",
+      "a_protecao_que_acompanha": "Todo número derivado daqui é rotulado **ESTIMATIVA** com a data da proposta ao lado (`DATA_DA_PROPOSTA_CERTILLION = \"proposta de agosto/2026\"`, AC-5.2.6) — a régua do admin proíbe número que parece exato e não é. ⚠️ O mês e não o dia: 20/08/2026 é a data do e-mail das credenciais, não necessariamente a da proposta, e escrever um dia que ninguém confirmou seria precisão inventada. As outras duas interpretações declaradas no mesmo cabeçalho: **KB/MB em base 1024** e **excedente por MB INICIADO** (`ceil` — na dúvida a estimativa erra para CIMA, porque teto estimado abaixo da fatura real é o defeito que este painel existe para evitar).",
+      "afeta": [
+        "packages/contracts/src/certillion-preco.ts (constante única, commit `c934772`)",
+        "apps/admin `/financeiro/assinaturas` (feature 5.2) · AC-5.2.5 · AC-5.2.6"
+      ]
+    },
+    {
+      "id": "D88",
+      "titulo": "O job de testes do CI provisiona o `zyma_admin` e liga o banco do `apps/admin` — a B470 fecha",
+      "quando": "2026-08-30",
+      "decisor": "dono autorizou (mesma classe da D83, que ligou o banco do web)",
+      "decisao": "O job `testes` do `.github/workflows/ci.yml` passa a criar o papel `zyma_admin` **ANTES** do `migrate:deploy` (as migrations concedem privilégio a ele dentro de `IF EXISTS (pg_roles ...)`: criado depois, os grants seriam pulados **em silêncio**), aplica o allowlist a partir do **MESMO** `packages/db/prisma/sql/grant-admin-write.sql` de produção (ponteiro, nunca cópia), dá LOGIN com senha de contêiner efêmero e confere a **âncora invertida** da do app — conecta, `BYPASSRLS` **sim** (sem ele a leitura cross-tenant devolveria ZERO sem erro), `SUPERUSER` **não**. O passo do admin roda com `RUN_DB_TESTS=1` e a `DATABASE_URL` do `zyma_admin`; os três `.db.test.ts` dele saem do `skip`. Commit `079c5c0`.",
+      "a_evidencia_que_moveu_o_dono": "O gate `testar-sistema:discriminacao` do sprint 5 mediu a MESMA campanha de dois jeitos: **70,4% de mortalidade como o CI rodava** contra **81,5% com a flag ligada**. A diferença não é estatística — **a mutação da INV-4 no painel sobrevivia** do jeito do CI, com toda a fiação de `business-data-access.ts` do dinheiro de assinaturas sem rede nenhuma em PR.",
+      "o_que_este_conserto_NAO_prova": "⚠️ **O yml tem ZERO runs.** Nada foi empurrado ao origin, então a sintaxe foi validada por parser local e a prova real fica para o primeiro push — **olhe o run antes de confiar nele**, a mesma regra da estreia do banco de CI (D83). Um workflow que nunca rodou é intenção, não cobertura.",
+      "o_que_continua_fora": "⛔ O `lint` de `packages/db` segue fora do CI e continua **sem decisão** — ele roda `check-app-write-grants.mts` contra um banco REAL, o que exige um banco com os grants de produção e não um contêiner recém-migrado (a metade que a D83 deixou aberta, B425).",
+      "afeta": [
+        "`.github/workflows/ci.yml` (job `testes`) · `docs/CI-CD.md`",
+        "B470 (corrigido, NÃO verificado — zero runs) · D83 (o padrão que este seguiu) · B425 (segue pela metade)"
+      ]
     }
   ],
   "stack": [
@@ -2422,7 +2480,7 @@
       "risco": "medio",
       "pre_requisito": 4,
       "coder_agent_id": "fullstack-developer",
-      "progress": "pending",
+      "progress": "done",
       "bloqueio": "✅ RESOLVIDO em 30/08/2026 pela resposta da Q2 (SOLO 200 · CLINICA 700 · PRO 1.500 — dono). O sprint saiu de `bloqueado` para `pending` no mesmo dia. Texto original do bloqueio, mantido para memória: 🔴 NÃO COMEÇAR sem a resposta de Q2 (teto de assinaturas por plano). Sem o número, o único acceptance criterion possível é 'não é unlimited', que qualquer chute satisfaz — o evaluator não teria como reprovar. É decisão comercial do dono, não do coder.",
       "input": [
         "sprint 4 done",
@@ -2477,7 +2535,9 @@
           ],
           "item_promovido": "O alerta por tenant (item 6 do caso_positivo) não tinha criterion e virou AC-5.2.7 — comportamento declarado sem prova é a classe de gap que o modo Revisar existe para fechar."
         },
-        "orfas_no_consumo": "Decisão de produto (product-manager, 30/08/2026, pedida pela armadilha 5 do prompt): o painel CONTA as órfãs (linha com transactionId e sem aplicação, D84) porque foram cobradas e a fatura da Certillion as traz — contar por transactionId [INV-4] já as inclui e o número bate com a fatura. EXIBI-LAS em separado (rotular quantas do consumo são órfãs) fica FORA deste sprint: B477 (trilha signature_orphaned sem leitor) tem dono registrado; se o dono quiser o detalhe na tela, é aditivo."
+        "orfas_no_consumo": "Decisão de produto (product-manager, 30/08/2026, pedida pela armadilha 5 do prompt): o painel CONTA as órfãs (linha com transactionId e sem aplicação, D84) porque foram cobradas e a fatura da Certillion as traz — contar por transactionId [INV-4] já as inclui e o número bate com a fatura. EXIBI-LAS em separado (rotular quantas do consumo são órfãs) fica FORA deste sprint: B477 (trilha signature_orphaned sem leitor) tem dono registrado; se o dono quiser o detalhe na tela, é aditivo.",
+        "preco_sem_piso": "✅ CONFIRMADO PELO DONO em 30/08/2026: o modelo da proposta é volume × preço da faixa, SEM piso mensal — a 'franquia' impressa por faixa não se soma. Bate com a memória dele da negociação (R$0,33 caindo ~33% para R$0,22 na faixa de 1.000+). A constante única é packages/contracts/src/certillion-preco.ts; base 1024 e ceil por MB iniciado seguem como interpretação declarada no cabeçalho.",
+        "ponto_de_entrada_da_5_2": "🙋 DECIDIDO PELO DONO em 30/08/2026: o atalho para /financeiro/assinaturas na fileira do /financeiro entra SE o gate de design medir a fileira com TRÊS controles a 375px e ela couber (a trava ⛔ existente exige a medição antes). Até lá a página se alcança por URL/breadcrumb. Pendência do fechamento: o gate conserta-design-ruim faz a medição e, cabendo, adiciona o atalho."
       },
       "features": [
         {
@@ -2591,7 +2651,121 @@
         }
       ],
       "prompt_de_execucao": "docs/sessoes/prompt-sprint-5-icp-certillion.md (gerado em 30/08/2026)",
-      "pre_condicao_do_prompt": "✅ AS TRÊS PRÉ-CONDIÇÕES FORAM CUMPRIDAS em 30/08/2026, na conversa com o dono que o prompt exigia: (1) Q2 respondida — SOLO 200 · CLINICA 700 · PRO 1.500; (2) criteria numerados e taggeados AC-5.x.y pela criar-specs em modo Revisar, com as 4 invariantes aprovadas escritas ANTES deles e o baseline dashboard traduzido; (3) `acessibilidade` e `testar-sistema:discriminacao` acrescentados aos gates. Texto original, mantido para memória: 🙋 O PRIMEIRO ATO DA SESSAO E DISCUTIR AS TRES PRE-CONDICOES COM O DONO — pedido dele, por escrito, em 30/08/2026. Nenhuma se executa antes da conversa (AskUserQuestion, uma por vez): a Q2 se decide com a sugestao e as alternativas na mesa, as INVARIANTES se aprovam com ele antes de a criar-specs numerar, e o acrescimo dos dois gates se confirma porque escopo de verificacao e dele. Discutir nao e diluir: sem a Q2 respondida o sprint segue `bloqueado`. | 🔴 TRES pre-condicoes, na ordem: (1) a Q2 segue SEM RESPOSTA e o sprint segue `bloqueado` — nenhuma linha de codigo antes de o dono dar os tres numeros; (2) os 14 acceptance criteria NAO estao numerados nem taggeados (medido em 30/08: zero `@spec:AC-5`) — passar pela `criar-specs` em modo Revisar, escrevendo as INVARIANTES do sprint ANTES dos criteria (regra-mae do AGENTS.md, nascida das 4 rodadas extras do sprint 4) e traduzindo o baseline `dashboard` da 5.2 (mesma forma que virou a Q4); (3) a lista de `gates` esta INCOMPLETA — faltam `acessibilidade` (a 5.2 e frontend) e `testar-sistema:discriminacao` (overlay de risco: o sprint toca dinheiro), a mesma falta que o evaluator apontou nos sprints 2 e 3."
+      "pre_condicao_do_prompt": "✅ AS TRÊS PRÉ-CONDIÇÕES FORAM CUMPRIDAS em 30/08/2026, na conversa com o dono que o prompt exigia: (1) Q2 respondida — SOLO 200 · CLINICA 700 · PRO 1.500; (2) criteria numerados e taggeados AC-5.x.y pela criar-specs em modo Revisar, com as 4 invariantes aprovadas escritas ANTES deles e o baseline dashboard traduzido; (3) `acessibilidade` e `testar-sistema:discriminacao` acrescentados aos gates. Texto original, mantido para memória: 🙋 O PRIMEIRO ATO DA SESSAO E DISCUTIR AS TRES PRE-CONDICOES COM O DONO — pedido dele, por escrito, em 30/08/2026. Nenhuma se executa antes da conversa (AskUserQuestion, uma por vez): a Q2 se decide com a sugestao e as alternativas na mesa, as INVARIANTES se aprovam com ele antes de a criar-specs numerar, e o acrescimo dos dois gates se confirma porque escopo de verificacao e dele. Discutir nao e diluir: sem a Q2 respondida o sprint segue `bloqueado`. | 🔴 TRES pre-condicoes, na ordem: (1) a Q2 segue SEM RESPOSTA e o sprint segue `bloqueado` — nenhuma linha de codigo antes de o dono dar os tres numeros; (2) os 14 acceptance criteria NAO estao numerados nem taggeados (medido em 30/08: zero `@spec:AC-5`) — passar pela `criar-specs` em modo Revisar, escrevendo as INVARIANTES do sprint ANTES dos criteria (regra-mae do AGENTS.md, nascida das 4 rodadas extras do sprint 4) e traduzindo o baseline `dashboard` da 5.2 (mesma forma que virou a Q4); (3) a lista de `gates` esta INCOMPLETA — faltam `acessibilidade` (a 5.2 e frontend) e `testar-sistema:discriminacao` (overlay de risco: o sprint toca dinheiro), a mesma falta que o evaluator apontou nos sprints 2 e 3.",
+      "gates_executados": [
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 1,
+          "quando": "2026-08-30",
+          "contra": "5a36caa",
+          "resultado": "🟢 APROVOU — 16 🟢 · 0 🔴 · 0 🟡 · 1 ⏸️ (AC-5.2.9 manual). Os quatro comandos exit 0 (lint · check-types · test · build, nesta ordem).",
+          "evidencia": "docs/gates/icp-certillion-5-features-r1.md",
+          "resumo": "Mapeou criterion→teste pela tag COM slug (@spec:icp-certillion:AC-5.x.y) e conferiu POR ARQUIVO. contracts 727 · web 2189 com RUN_DB_TESTS=1 no papel zyma_app (signature-quota.db 14/14 RODOU, não skipped) · admin 1371. Cinco achados novos, nenhum bloqueante: A1 🟡 (web ∥ admin no mesmo banco dá vermelho falso — medido), A2 🔵 (a corrida na borda do teto era o ÚNICO caso alternativo da SPEC sem teste), A3 🔵 (teto 0 sem caso nomeado), A4 🔵 (asserção da view não discriminava no 3º caso do AC-5.1.7), A5 🔵 (.db.test do admin fora do CI, B470)."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 1,
+          "quando": "2026-08-30",
+          "contra": "5a36caa",
+          "resultado": "🟢 APROVOU sem 🔴 — mas com S1 🟡 levado ao dono: a INV-1 vivia só no cliente.",
+          "evidencia": "docs/gates/icp-certillion-5-seguranca-r1.md",
+          "resumo": "Sem IDOR, injeção, secret ou auth quebrada; a view global segue o precedente medido da ai_monthly_spend (agregado sem sujeito, sem PHI); fail-closed provado nas quatro pontas. S1 🟡: podeAssinar era chamada só pelo painel, e as server actions que COBRAM não reconferiam a franquia — médico autenticado chamando a action direto seria cobrado acima do teto, e um tenant furaria a credencial global. Deferimento documentado pelo coder, mas contradiz a INV-1 aprovada pelo dono. S2 🔵 (GRANT table-wide latente) e S3 🔵 (janela de concorrência) registrados. 🙋 O DONO DECIDIU CONSERTAR em 30/08 — ver a rodada 2."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 1,
+          "quando": "2026-08-30",
+          "contra": "5a36caa",
+          "resultado": "🔴 REPROVOU — 22/27 (81,5%) na bancada e 19/27 (70,4%) como o CI rodava; 5 sobreviventes REAIS, 0 equivalentes.",
+          "evidencia": "docs/gates/icp-certillion-5-discriminacao-r1.md",
+          "resumo": "O código de produção estava certo nos 27 pontos: a reprovação foi de MALHA. Sobreviventes: M10 (clamp do restante sob overshoot — nenhum caso exercitava consumo acima do teto), M21 (janela por updatedAt liberava franquia com teto tomado quando a retentativa cruzava a virada — dinheiro, INV-1), M23 (o docblock do admin AFIRMAVA que a fixture reprovaria em UTC e era FALSO: as linhas de borda se cancelavam em todos os agregados), M25 (plano vencendo exceção — nenhuma fixture tinha os dois juntos), M27 (ordem da tabela sem asserção). Determinismo b1=b2 estabelecido nos 3 subsets ANTES de medir; âncoras 4/4 mortas; sondas de refatoração 3/3 sobrevivem. Mediu também o preço da B470: a M22 (INV-4 do painel) sobrevivia na config do CI."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 1,
+          "quando": "2026-08-30",
+          "contra": "5a36caa",
+          "resultado": "🟢 APROVOU — contraste 100% AA medido no DOM nos dois temas (19 pares claro / 14 escuro), 0px de transbordo a 375px em 9 cenários, toque ≥44px, zero hardcode.",
+          "evidencia": "docs/gates/icp-certillion-5-design-r1.md",
+          "resumo": "Medido na bancada com a folha compilada e conversão oklab via canvas (o selo warning deu 4,59:1, exatamente o número documentado no badge.tsx — cross-check da técnica). A hierarquia do AC-5.2.1 foi confirmada por GEOMETRIA. 🙋 A TAREFA DECIDIDA PELO DONO (o 3º atalho na fileira do /financeiro): a 375px CABE (três alvos de 44,0px, folga 8,0px), mas a 640px QUEBRA — com os três rótulos a nav de mês é espremida a 157,6px, o link do mês anterior colapsa a 0,0px e o mês central quebra em 3 linhas. NÃO ADICIONADO, e a medição virou trava de AUSÊNCIA na bancada: quem adicionar derruba o teste e mede de novo. Consertos puxados para a branch: bancada nova, loading.tsx recalibrado pelos números medidos, e o comentário-trava da fileira."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 1,
+          "quando": "2026-08-30",
+          "contra": "5a36caa",
+          "resultado": "🟢 APROVOU — axe 4.12.1 em NAVEGADOR REAL: zero violações na superfície nova; 8 pilares fechados por leitura manual.",
+          "evidencia": "docs/gates/icp-certillion-5-acessibilidade-r1.md",
+          "resumo": "Navegador real e não jsdom, de propósito: a memória do projeto registra que o axe em jsdom dá ZERO sobre defeito que só existe montado. h1 para h2 sem salto, regiões nomeadas com o período, role=note correto no banner, retry alcançável por teclado, tabela vira card com rótulos reais, reduced-motion herdado. Achado FORA do escopo, com dono: capital-de-giro.tsx:219-222 tem um paragrafo dentro do agrupador do dl (axe definition-list, serious) — superfície do sprint 13, não tocada."
+        },
+        {
+          "gate": "verificar-seguranca:full",
+          "rodada": 2,
+          "quando": "2026-08-30",
+          "contra": "5320b95",
+          "resultado": "🟢 APROVOU — S1 FECHADO, S3 fechado de quebra, zero findings novos.",
+          "evidencia": "docs/gates/icp-certillion-5-seguranca-r2.md",
+          "resumo": "As duas únicas actions que cobram passam por portaoDeCobranca (rate limit E podeAssinar(1) reavaliada no instante do ato cobrado). Caminho do erro limpo de ponta a ponta: o catch de assinarComRetomada relança o erro original, a trava é liberada (a cobrança não aconteceu) e friendlySignatureError entrega a frase de contracts VERBATIM — provado byte a byte. O DESVIO do coder foi VALIDADO como melhor que o esboço do gate: lançar DomainError em vez de devolver false evita entregar a frase do rate limit (aguarde alguns minutos) numa recusa em que repetir não muda o teto. S3 fechado na régua da SPEC com a distinção honesta: garantido por construção para o par em corrida (estouro no máximo 1) e MEDIDO no teste A2; o bound geral é atos-em-voo menos 1, declarado no docblock. Sem DoS novo (podeAssinar só roda depois do rate limit), contrato de erro público inalterado, ci.yml sem secrets."
+        },
+        {
+          "gate": "testar-sistema:discriminacao",
+          "rodada": 2,
+          "quando": "2026-08-30",
+          "contra": "5320b95",
+          "resultado": "🟢 APROVOU — 30/30 mortas (100%) na bancada E na config do CI novo; 0 sobreviventes, 0 equivalentes. Régua do sprint 4 (~92%) superada.",
+          "evidencia": "docs/gates/icp-certillion-5-discriminacao-r2.md",
+          "resumo": "Os 5 sobreviventes da r1 morreram TODOS pelas sondas que a rodada de correção implantou como testes permanentes, cada kill nomeado. As 3 mutações NOVAS do portão do S1 também morreram. A LACUNA DE CI DA R1 FECHOU MEDIDA: com a B470 consertada (079c5c0), a suíte cheia do admin roda com banco e a M22 morre com 4 vermelhos — a mortalidade como o CI roda passou de 19/27 (70,4%) para 30/30. O desvio do coder na M23 foi VALIDADO POR EXECUÇÃO: o par maio/junho do Anexo C reprovava no pristino (a linha A5 da fixture mora em junho de SP) e o par fev/mar de 9999 discrimina nas duas direções. Determinismo b1=b2=b_final nos 3 subsets, zero flaky em ~45 rodadas. ⚠️ Registro do instrumento: a 1ª rodada do subset do admin exportou a DATABASE_URL do zyma_app por engano e deu 7 vermelhos com TODOS os agregados em ZERO SEM ERRO — a armadilha da D113 medida ao vivo; remedida com o .env.local do admin."
+        },
+        {
+          "gate": "testar-sistema:features",
+          "rodada": 2,
+          "quando": "2026-08-30",
+          "contra": "5320b95",
+          "resultado": "🟢 APROVOU — 16 🟢 · 0 🔴 · 0 🟡 · 1 ⏸️; os quatro comandos exit 0 (contracts 730 · web 2193 · admin 1375 · lint · check-types · build --force 4/4).",
+          "evidencia": "docs/gates/icp-certillion-5-features-r2.md",
+          "resumo": "Delta e re-execução, não arqueologia repetida: 11 criteria herdados da r1 e re-executados, 5 re-medidos com asserção auditada (o AC-5.1.3 ganhou o caso da action direta e a corrida A2; o AC-5.1.7 ganhou o delta-zero da view em período isolado; os AC-5.2.4 e AC-5.2.7 ganharam as sondas M23 e M25). A2 e A4 endereçados e verdes; A3 segue aberto; B470 consertado no yml com auditoria estática ok, mas ZERO runs. ACHADO NOVO A6 🟡: a bancada não suporta duas sessões de gate simultâneas contra o mesmo banco — os runs 1 e 2 do admin saíram exit 1 por causa MEDIDA e externa (pg_stat_activity flagrou a outra sessão de gate; o limpar() do arquivo novo deleta por LIKE global e dois executores se aniquilam). Run 3 com a bancada quieta: 100% verde."
+        },
+        {
+          "gate": "conserta-design-ruim",
+          "rodada": 2,
+          "quando": "2026-08-30",
+          "contra": "5320b95",
+          "resultado": "🟢 HERDADO da r1 por IDENTIDADE GIT — não re-medido, e a razão está provada.",
+          "evidencia": "docs/gates/icp-certillion-5-design-r1.md",
+          "resumo": "git diff f3b4a3e..5320b95 nas superfícies apps/admin/app, apps/admin/lib/business-data-access.ts, apps/admin/lib/actions e packages/ui = VAZIO: a rodada de correção não tocou uma linha da UI que o gate mediu (o delta foi portão de servidor, sondas de teste e ci.yml). Mesma técnica de herança que o sprint 4 usou nas rodadas 3 para 4 dos dois gates de UI."
+        },
+        {
+          "gate": "acessibilidade",
+          "rodada": 2,
+          "quando": "2026-08-30",
+          "contra": "5320b95",
+          "resultado": "🟢 HERDADO da r1 por IDENTIDADE GIT — não re-medido, e a razão está provada.",
+          "evidencia": "docs/gates/icp-certillion-5-acessibilidade-r1.md",
+          "resumo": "Mesma prova de identidade do gate irmão: diff vazio nas superfícies de UI entre f3b4a3e e 5320b95. O que o axe mediu em navegador real contra a r1 continua sendo exatamente o que está no HEAD congelado."
+        }
+      ],
+      "evaluator_relatorio": {
+        "quando": "2026-08-31",
+        "rodada": "1ª",
+        "contra": "5320b95 — HEAD de código congelado. Conferido por `git diff 5320b95..HEAD --stat` (HEAD = 324ff57): os 11 arquivos do delta são AGENTS.md, README.md, docs/** e esta SPEC. ZERO linhas em apps/ ou packages/.",
+        "veredito": "🟢 done DELIMITADO — 16 🟢 · 0 🔴 · 0 🟡 · 1 ⏸️ (AC-5.2.9:manual, 375px em navegador real, que NINGUÉM executou). Nenhum criterion reprovou; nenhuma Q aberta afeta a entrega.",
+        "o_que_o_evaluator_rodou": "Suítes SEQUENCIAIS e sozinhas na bancada (regra da B478): @repo/contracts 730/730 exit 0 · apps/web INTEIRO com RUN_DB_TESTS=1 e DATABASE_URL do papel zyma_app (nunca a DIRECT_URL) 141 arq / 2193 passam + 1 skipped de outra SPEC, exit 0 — signature-quota.db RODOU 18/18, nada do sprint 5 skipped · apps/admin INTEIRO com RUN_DB_TESTS=1 91 arq / 1375 passam, exit 0 (1ª execução verde, bancada quieta) · pnpm --filter admin lint exit 0 (AC-5.2.8) · pnpm lint raiz exit 0 (4 travas pré-turbo frescas, check-spec-tags verde, turbo 7/7) · pnpm check-types 8/8 exit 0 · spec_audit: 19 erros, ZERO do sprint 5 (dívida dos sprints 0-3 e o sprint 6 ainda não numerado). Cobertura de tag conferida POR ARQUIVO (B424) e SÓ com o slug (D85): 9 arquivos, todo criterion de 5.1.1 a 5.2.7 com caso nomeado. ⚠️ O guard do runner foi exercitado: sem DATABASE_URL exportada a suíte do web deu exit 1 com erro explícito, em vez de pular em silêncio.",
+        "o_evaluator_como_da_spec": "As DUAS metades feitas em bancada MINHA, em arquivos descartáveis apagados ao fim (git status limpo). (a) ESTOURAR O TETO DO PLANO: tenant novo no plano SOLO, teto vindo do SEED (sem override), com SIGNATURE_MONTHLY_HARD_CAP afastado para não mascarar a camada do plano — âncora 200 vagas; com 199 cobradas o lote de 1 passa e o de 2 é recusado dizendo 'só cabe 1'; com 200/200 a próxima é BLOQUEADA com a frase literal de upgrade ('Amplie o plano para continuar assinando — tentar de novo não muda o teto'), a frase NÃO manda esperar, repetir devolve a mesma, buildSignature recebeu ZERO chamadas e a soma no banco continuou 200 [INV-1]. (b) A CONTAGEM DO PAINEL × A SOMA DIRETA: fixture minha em período 9998-05 que a bancada do coder não usa — readKpisDeAssinaturas devolveu 4, igual ao literal do meu desenho E ao count(*) cru com as bordas UTC escritas à mão; a linha das 23h de 31/05 em SP não vaza (junho = 0); o detalhe por tenant bate 3 e 1; e um ato cobrado novo aparece na leitura seguinte [INV-2][INV-4].",
+        "gates": "10/10 registros conferidos um a um, cada um com `contra`, relatório em disco e resultado coerente com o texto do relatório. features r1 🟢 / r2 🟢 (re-executei as 3 suítes e cheguei às MESMAS contagens) · verificar-seguranca:full r1 🟢 com S1 🟡 levado ao dono / r2 🟢 com o S1 fechado pela D86 · discriminacao r1 🔴 REPROVOU (5 sobreviventes reais, malha e não produto) / r2 🟢 30/30 mortas na bancada E na config do CI novo · conserta-design-ruim e acessibilidade r1 🟢 / r2 🟢 HERDADOS. ⛔ A HERANÇA EU VERIFIQUEI POR MIM: `git diff f3b4a3e..5320b95` nas quatro superfícies de UI = VAZIO, e fui além — f3b4a3e é só os dois .md (git show --stat), então medi também `git diff df955fb..5320b95` (o último commit que tocou UI) nas mesmas superfícies: também vazio.",
+        "review_de_2_gates": "Gate 1 — nothing less: os 17 criteria têm código que os cumpre. Nothing more: varri o diff e93ceb4..5320b95 de apps/packages/.github (37 arquivos) e toda superfície tem criterion ou nota que a justifica — apps/admin/lib/actions/signatures.ts é SÓ leitura, com as duas actions separadas porque o AC-5.2.3 exige que a falha de um widget não derrube o outro; e o painel-financeiro NÃO ganhou o 3º atalho, como a medição do gate de design determinou (cabe a 375px, quebra a 640px). ✅ Conferi a regressão silenciosa que mais me preocupava: apagar apps/web/test/signature-quota.test.ts NÃO deixou o AC-4.3.10 (sprint 4, done) órfão — a metade que continua valendo vive em assinatura-lote.test.tsx, com dois casos taggeados, verdes na minha execução; os 10 casos apagados AFIRMAVAM o stub e estavam avisados por escrito. Gate 2 — os dois catch do admin logam e devolvem erro tipado que a tela mostra no widget (nada engolido); o portão LANÇA em vez de devolver false, com razão de produto escrita e validada (D86); asserções sobre comportamento, com a contagem de referência nascendo de soma direta no banco e nunca da função do produto. O ÚNICO item que não fecha é a ordem red→green — ver `o_que_fica_para_o_dono`.",
+        "o_que_o_done_NAO_afirma": "1) Que alguém viu a tela a 375px num navegador de verdade — o AC-5.2.9 é :manual e está PENDENTE, e com ele seguem sem medição leitor de tela e toque real (o que existe é axe 4.12.1 em navegador real sobre a marcação, contraste no DOM nos dois temas e 0px de transbordo em 9 cenários na bancada; ninguém abriu a página servida e autenticada num aparelho). 2) Que o CI protege isto: a B470 está `corrigido` no ci.yml com ZERO runs — nada foi empurrado ao origin, e workflow que nunca rodou é intenção, não cobertura (D88). 3) Que produção tem o teto: a migration 20260830150000 e o GRANT SELECT ON SignatureAttempt TO zyma_admin só existem em DEV, e doem de formas opostas — sem o seed podeAssinar LANÇA e toda assinatura falha (fail-closed de propósito); sem o GRANT o painel mostra ZERO sem erro (bloqueio A5 do CHECKLIST-LANCAMENTO). 4) Que o custo estimado bate com a fatura: a D87 escolheu volume × preço da faixa SEM piso mensal a partir de dois textos que se contradizem — se a fatura aplicar a franquia como piso, a estimativa fica ABAIXO dela nos meses de pouco volume (daí o rótulo ESTIMATIVA em todo número). 5) Que a assinatura ICP real funciona ponta a ponta — segue valendo o que o sprint 4 delimitou (D60, bloqueio A6): ninguém nunca viu. 6) Que os 🟡 dos gates sumiram: B477, B478, B479 e B480 seguem ABERTOS — e a B478 em especial é PROCEDIMENTO ('um gate com banco por vez'), que depende de quem roda obedecer; o conserto técnico (namespace por run nas fixtures) NÃO foi feito. 7) Que o teste veio antes do código — não veio na 5.1; o que está provado é que os testes DISCRIMINAM (30/30), que é outra afirmação. 8) Que a doc está inteira: o G7 de gaps_conhecidos ainda diz que a Q2 'segue aberta' — resíduo do sincronizar-docs.",
+        "o_que_fica_para_o_dono": "🙋 1) O PISO DE TESTE-ANTES NÃO FOI SEGUIDO NA 5.1, e a decisão é sua. A 5.1 é `auth` E toca dinheiro — categoria de risco, onde a régua da casa (autofill-por-categoria) pede o commit do teste VERMELHO antes do commit que o faz passar; o histórico mostra o inverso (925c761 antes de 67f48a5; 7febbb7 antes de f12cd3f). NÃO reprovei, e a razão é medição e não complacência: a propriedade que a ordem red→green aproxima — o teste discrimina de verdade — foi medida diretamente pelo gate testar-sistema:discriminacao (r1 achou 5 sobreviventes REAIS; a r2 mediu 30/30 mortas, incluindo as 3 mutações novas do portão do S1). Fabricar um 🔴 aqui seria reprovar pela forma com o fundo provado. ⛔ Mas a própria régua diz que abrir mão do piso numa feature de risco é D* datada com dono — e D* quem escreve é você. 2) AC-5.2.9 (375px em navegador real) é passo seu e segue pendente. 3) B479 (teto 0 sem caso nomeado): pela régua de valor, o gate MEDIU que o braço aritmético de teto 0 é o mesmo de 'franquia zerada' (testado), que o hard cap '0' é testado como interruptor e que o admin exibe teto 0 fail-closed com selo próprio (testado) — a guarda que falta NOMEIA a borda, não descobre comportamento novo; por isso não vira 🔴 na minha mão. 4) B480 (a11y do <dl> em capital-de-giro.tsx:219-222) é superfície do sprint 13, dono frontend-developer. 5) B477 espera decisão sua + product-manager. 6) Q3 (base legal e contrato de operador com a e-Sec/Certillion) segue ABERTA — declarada como de go-live e não de merge, então não bloqueou, mas está no aviso.",
+        "relatorio": "docs/gates/icp-certillion-5-evaluator.md"
+      },
+      "dispensas_do_dono": {
+        "quando": "2026-08-31",
+        "quem": "o dono, por decisão explícita no fechamento do sprint",
+        "o_que": "AC-5.2.9 (\"375px verificado em navegador real — passo humano\") marcado como APROVADO PELO DONO, SEM EXECUÇÃO. Palavras dele: \"sobre os critérios de css estão aprovados, apesar de eu não ter testado ainda\".",
+        "natureza_do_registro": "☠️ Isto NÃO é 'o critério passou'. É o dono aceitando o risco de não executar, e a distinção está escrita porque a lição mais cara desta SPEC (B432/D68) foi exatamente um registro que AFIRMAVA algo não verificado — seis gates aprovaram um rodapé que dizia 'assinado' antes de existir assinatura. Mesma redação do dispensas_do_dono do sprint 3 (AC-3.2.3, AC-3.3.2) e do sprint 4 (AC-4.3.13), de propósito: registro que induz a erro é o defeito, não a formalidade.",
+        "o_que_os_gates_JA_cobriram_deste_criterion": "Muito, e por instrumento aferido — o que torna o risco pequeno, não inexistente. O conserta-design-ruim r1 mediu na bancada com a folha compilada: 0px de transbordo a 375px em NOVE cenários, três alvos de toque de 44,0px, contraste 100% AA no DOM nos dois temas (19 pares claro / 14 escuro, com conversão oklab via canvas — e o selo warning deu 4,59:1, exatamente o número documentado no badge.tsx, o que aferiu a própria técnica). O acessibilidade r1 rodou axe 4.12.1 em NAVEGADOR REAL (não jsdom, de propósito): zero violações na superfície nova, h1 para h2 sem salto, regiões nomeadas com o período, role=note correto no banner, retry alcançável por teclado, tabela virando card com rótulos reais.",
+        "o_que_a_dispensa_deixa_DE_FORA_e_ninguem_mediu": "⚠️ A PÁGINA SERVIDA E AUTENTICADA a 375px — a bancada monta o componente com o CSS real, mas não é o app rodando com sessão, dados reais e o shell do admin em volta. E, como no sprint 4: LEITOR DE TELA REAL (NVDA/VoiceOver) e TOQUE REAL em aparelho — o axe não fala por eles. Se algum defeito existir, ele mora exatamente aí: no que só aparece servindo.",
+        "consequencia_pratica": "O done do sprint 5 continua DELIMITADO, mas a delimitação muda de motivo: antes era 'ninguém executou o AC-5.2.9'; agora é 'o dono aceitou o risco de não executá-lo, com os gates de bancada cobrindo a maior parte da propriedade'. Se ele abrir a tela no celular e algo estiver torto, isso NÃO é regressão nem falha de gate — é o risco que esta linha registra ter sido aceito."
+      }
     },
     {
       "id": 6,
